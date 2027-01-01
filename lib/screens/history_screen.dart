@@ -95,8 +95,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                     ),
                                     const SizedBox(height: 3),
                                     Text(
+                                      'Burnout: ${r['burnout_pct'] ?? (r['kanal_a_value'] as num? ?? 0).round()}% • Hipertensi: ${r['hypertension_pct'] ?? ((((r['kanal_b_value'] as num? ?? 20) - 20) / 100) * 100).clamp(0, 100).round()}%',
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF1C1C1E)),
+                                    ),
+                                    Text(
                                       'A: ${r['kanal_a_value']} (${r['kanal_a_level']}) • B: ${r['kanal_b_value']} mM (${r['kanal_b_level']})',
-                                      style: const TextStyle(fontSize: 12, color: Color(0xFF4B615F)),
+                                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF4B615F)),
                                     ),
                                     Text(
                                       '$shortTs • ΔE₀₀ ${r['delta_e_after']}',

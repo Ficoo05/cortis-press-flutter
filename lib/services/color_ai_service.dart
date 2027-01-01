@@ -115,8 +115,17 @@ class ScanResult {
     required this.aiSummary,
   });
 
+  /// Persentase Indeks Risiko Skrining Burnout (0–100%) dari Kanal A (Kortisol BT–TMAH)
+  /// Catatan ilmiah: merupakan indeks relatif kolorimetri, bukan probabilitas diagnosis klinis.
+  int get burnoutPct => kanalA.value.clamp(0.0, 100.0).round();
+
+  /// Persentase Indeks Risiko Skrining Hipertensi (0–100%) dari Kanal B (Na⁺/Cl⁻ 20–120 mM)
+  int get hypertensionPct => (((kanalB.value - 20.0) / 100.0) * 100.0).clamp(0.0, 100.0).round();
+
   Map<String, dynamic> toJson() => {
         'id': id,
+        'burnout_pct': burnoutPct,
+        'hypertension_pct': hypertensionPct,
         'timestamp': timestamp.toIso8601String(),
         'reaction_minute': reactionMinute,
         'is_lab_calibrated': isLabCalibrated,

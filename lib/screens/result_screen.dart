@@ -137,6 +137,22 @@ class _ResultScreenState extends State<ResultScreen> {
 
           const SizedBox(height: 14),
 
+          // Persentase Indeks Risiko Burnout & Hipertensi
+          Row(
+            children: [
+              Expanded(child: _pctRiskCard('Indeks Burnout', r.burnoutPct, r.kanalA.level, const Color(0xFFD82C7D))),
+              const SizedBox(width: 10),
+              Expanded(child: _pctRiskCard('Indeks Hipertensi', r.hypertensionPct, r.kanalB.level, const Color(0xFF007AFF))),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Indeks relatif skrining kolorimetri (0–100%), bukan probabilitas diagnosis klinis.',
+            style: TextStyle(fontSize: 11, color: Color(0xFF6E8381)),
+          ),
+
+          const SizedBox(height: 12),
+
           // 2. Ringkasan 2 Kanal Simpel
           Row(
             children: [
@@ -253,6 +269,43 @@ class _ResultScreenState extends State<ResultScreen> {
           ),
           const SizedBox(height: 20),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _pctRiskCard(String title, int pct, String level, Color accent) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: accent.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: accent)),
+          const SizedBox(height: 2),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text('$pct%', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: accent)),
+              const SizedBox(width: 6),
+              Text(level, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: accent)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: (pct / 100.0).clamp(0.0, 1.0),
+              minHeight: 7,
+              backgroundColor: Colors.white,
+              valueColor: AlwaysStoppedAnimation<Color>(accent),
+            ),
+          ),
         ],
       ),
     );

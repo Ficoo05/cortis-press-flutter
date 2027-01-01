@@ -234,6 +234,19 @@ class _ScanScreenState extends State<ScanScreen> {
               const SizedBox(height: 12),
               Row(
                 children: [
+                  Expanded(child: _popupPctTile('Risiko Burnout', res.burnoutPct, res.kanalA.level, const Color(0xFFD82C7D))),
+                  const SizedBox(width: 10),
+                  Expanded(child: _popupPctTile('Risiko Hipertensi', res.hypertensionPct, res.kanalB.level, const Color(0xFF007AFF))),
+                ],
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Persentase menunjukkan indeks relatif skrining kolorimetri (bukan probabilitas diagnosis medis).',
+                style: TextStyle(fontSize: 10.5, color: JknColors.textSoft),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
                   Expanded(child: _popupChannelTile('Kanal A (Kortisol)', res.kanalA)),
                   const SizedBox(width: 10),
                   Expanded(child: _popupChannelTile('Kanal B (Na⁺/Cl⁻)', res.kanalB)),
@@ -336,6 +349,43 @@ class _ScanScreenState extends State<ScanScreen> {
     _lastStableCandidate = null;
     // Beri jeda 1,8 detik sebelum mengunci ulang supaya tidak langsung pop-up terus
     _cooldownUntil = DateTime.now().add(const Duration(milliseconds: 1800));
+  }
+
+  Widget _popupPctTile(String title, int pct, String level, Color accent) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: accent.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: accent)),
+          const SizedBox(height: 2),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text('$pct%', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: accent, height: 1.1)),
+              const SizedBox(width: 6),
+              Text(level, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: accent)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: (pct / 100.0).clamp(0.0, 1.0),
+              minHeight: 6,
+              backgroundColor: Colors.white,
+              valueColor: AlwaysStoppedAnimation<Color>(accent),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _popupChannelTile(String title, ChannelResult ch) {
@@ -743,9 +793,9 @@ class _ScanScreenState extends State<ScanScreen> {
                           const SizedBox(height: 8),
                           Row(
                             children: [
-                              Expanded(child: _liveColorChip('Kanal A', live.kanalA)),
+                              Expanded(child: _liveColorChip('Burnout', live.burnoutPct, live.kanalA, const Color(0xFFFF6EA8))),
                               const SizedBox(width: 8),
-                              Expanded(child: _liveColorChip('Kanal B', live.kanalB)),
+                              Expanded(child: _liveColorChip('Hipertensi', live.hypertensionPct, live.kanalB, const Color(0xFF64D2FF))),
                             ],
                           ),
                         ],
@@ -788,32 +838,42 @@ class _ScanScreenState extends State<ScanScreen> {
     );
   }
 
-  Widget _liveColorChip(String name, ChannelResult ch) {
+  Widget _liveColorChip(String name, int pct, ChannelResult ch, Color barColor) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
+        color: Colors.white.withValues(alpha: 0.09),
+        borderRadius: BorderRadius.circular(11),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 18,
-            height: 18,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: Color(int.parse('FF${ch.hex.substring(1)}', radix: 16)),
-              border: Border.all(color: Colors.white, width: 1.5),
-            ),
+          Row(
+            children: [
+              Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Color(int.parse('FF${ch.hex.substring(1)}', radix: 16)),
+                  border: Border.all(color: Colors.white, width: 1.2),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(name, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700)),
+              ),
+              Text('$pct%', style: TextStyle(color: barColor, fontFamily: 'monospace', fontSize: 13, fontWeight: FontWeight.w800)),
+            ],
           ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('$name • ${ch.level}', style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700)),
-                Text('${ch.value} ${ch.key == "kanalB" ? "mM" : ""}', style: const TextStyle(color: Colors.white70, fontFamily: 'monospace', fontSize: 10)),
-              ],
+          const SizedBox(height: 5),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: (pct / 100.0).clamp(0.0, 1.0),
+              minHeight: 4,
+              backgroundColor: Colors.white.withValues(alpha: 0.16),
+              valueColor: AlwaysStoppedAnimation<Color>(barColor),
             ),
           ),
         ],
