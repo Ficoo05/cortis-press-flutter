@@ -9,10 +9,10 @@ import '../services/supabase_service.dart';
 import '../theme/jkn_theme.dart';
 import 'result_screen.dart';
 
-/// Pemindai REAL-TIME TANPA MEMOTRET (v1.3.0+4):
-/// - Bingkai DI TENGAH berbentuk persis alat Y-channel CORTIS-PRESS
-/// - TIDAK ada kotak warna-warni di samping lagi
-/// - Begitu kamera diarahkan, AI langsung membaca warna Kanal A & B secara otomatis!
+/// Pemindai REAL-TIME TANPA MEMOTRET (v2.0.0+8 — 3 Zona Trident):
+/// - Bingkai DI TENGAH berbentuk alat 3-zona CORTIS-PRESS (Y-Plus / Trident)
+/// - Kanal A (Kortisol/Burnout), Kanal C (pH terpisah), Kanal B (Na⁺/Cl⁻/Hipertensi)
+/// - Begitu kamera diarahkan, AI langsung membaca 3 warna secara otomatis!
 class ScanScreen extends StatefulWidget {
   final ValueChanged<ScanResult> onScanCompleted;
   const ScanScreen({super.key, required this.onScanCompleted});
@@ -138,7 +138,8 @@ class _ScanScreenState extends State<ScanScreen> {
         res.confidence >= 72 &&
         res.whiteLum >= 95 &&
         res.kanalA.curveDeltaE <= 12.0 &&
-        res.kanalB.curveDeltaE <= 12.0;
+        res.kanalB.curveDeltaE <= 12.0 &&
+        res.kanalC.curveDeltaE <= 12.0;
 
     if (!isAccurate) {
       if (_stableCount != 0) setState(() => _stableCount = 0);
@@ -149,7 +150,8 @@ class _ScanScreenState extends State<ScanScreen> {
     if (_lastStableCandidate != null) {
       final dA = ColorAiService.deltaE2000(_lastStableCandidate!.kanalA.lab, res.kanalA.lab);
       final dB = ColorAiService.deltaE2000(_lastStableCandidate!.kanalB.lab, res.kanalB.lab);
-      if (dA < 6.5 && dB < 6.5 && _lastStableCandidate!.riskCode == res.riskCode) {
+      final dC = ColorAiService.deltaE2000(_lastStableCandidate!.kanalC.lab, res.kanalC.lab);
+      if (dA < 6.5 && dB < 6.5 && dC < 6.5 && _lastStableCandidate!.riskCode == res.riskCode && _lastStableCandidate!.kanalC.level == res.kanalC.level) {
         _stableCount++;
       } else {
         _stableCount = 1;
@@ -247,9 +249,11 @@ class _ScanScreenState extends State<ScanScreen> {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  Expanded(child: _popupChannelTile('Kanal A (Kortisol)', res.kanalA)),
-                  const SizedBox(width: 10),
-                  Expanded(child: _popupChannelTile('Kanal B (Na⁺/Cl⁻)', res.kanalB)),
+                  Expanded(child: _popupChannelTile('A • Kortisol', res.kanalA)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _popupChannelTile('C • pH', res.kanalC)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _popupChannelTile('B • Na⁺/Cl⁻', res.kanalB)),
                 ],
               ),
               if (res.contextNotes.isNotEmpty) ...[
@@ -291,8 +295,9 @@ class _ScanScreenState extends State<ScanScreen> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Kanal A: ${res.kanalA.hex} • RGB(${res.kanalA.rgb.join(", ")}) • HSV(${res.kanalA.hsv.h}°, ${res.kanalA.hsv.s}%, ${res.kanalA.hsv.v}%) • ΔE₀₀=${res.kanalA.curveDeltaE}\n'
-                      'Kanal B: ${res.kanalB.hex} • RGB(${res.kanalB.rgb.join(", ")}) • HSV(${res.kanalB.hsv.h}°, ${res.kanalB.hsv.s}%, ${res.kanalB.hsv.v}%) • ΔE₀₀=${res.kanalB.curveDeltaE}\n'
+                      'Kanal A: ${res.kanalA.hex} • RGB(${res.kanalA.rgb.join(", ")}) • ΔE₀₀=${res.kanalA.curveDeltaE}\n'
+                      'Kanal B: ${res.kanalB.hex} • RGB(${res.kanalB.rgb.join(", ")}) • ΔE₀₀=${res.kanalB.curveDeltaE}\n'
+                      'Kanal C (pH): ${res.kanalC.hex} • pH ${res.kanalC.value} (${res.kanalC.level}) • ΔE₀₀=${res.kanalC.curveDeltaE}\n'
                       'Kalibrasi: ${res.calibrationMode} • ΔE₀₀ ${res.deltaEBefore} → ${res.deltaEAfter}',
                       style: const TextStyle(fontSize: 11, fontFamily: 'monospace', color: JknColors.textMuted, height: 1.45),
                     ),
@@ -390,7 +395,7 @@ class _ScanScreenState extends State<ScanScreen> {
 
   Widget _popupChannelTile(String title, ChannelResult ch) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: const Color(0xFFF5F6FA),
         borderRadius: BorderRadius.circular(14),
@@ -398,27 +403,27 @@ class _ScanScreenState extends State<ScanScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: JknColors.textMuted)),
+          Text(title, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: JknColors.textMuted), overflow: TextOverflow.ellipsis),
           const SizedBox(height: 5),
           Row(
             children: [
               Container(
-                width: 22,
-                height: 22,
+                width: 16,
+                height: 16,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: Color(int.parse('FF${ch.hex.substring(1)}', radix: 16)),
                   border: Border.all(color: Colors.black12),
                 ),
               ),
-              const SizedBox(width: 7),
+              const SizedBox(width: 5),
               Expanded(
-                child: Text(ch.level, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                child: Text(ch.level, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
               ),
             ],
           ),
           const SizedBox(height: 3),
-          Text('${ch.value} ${ch.unit}', style: const TextStyle(fontSize: 11, color: JknColors.textMuted)),
+          Text('${ch.value} ${ch.unit}', style: const TextStyle(fontSize: 10, color: JknColors.textMuted), overflow: TextOverflow.ellipsis),
         ],
       ),
     );
@@ -794,8 +799,10 @@ class _ScanScreenState extends State<ScanScreen> {
                           Row(
                             children: [
                               Expanded(child: _liveColorChip('Burnout', live.burnoutPct, live.kanalA, const Color(0xFFFF6EA8))),
-                              const SizedBox(width: 8),
-                              Expanded(child: _liveColorChip('Hipertensi', live.hypertensionPct, live.kanalB, const Color(0xFF64D2FF))),
+                              const SizedBox(width: 5),
+                              Expanded(child: _liveColorChip('Tensi', live.hypertensionPct, live.kanalB, const Color(0xFF64D2FF))),
+                              const SizedBox(width: 5),
+                              Expanded(child: _livePhChip(live.kanalC)),
                             ],
                           ),
                         ],
@@ -840,7 +847,7 @@ class _ScanScreenState extends State<ScanScreen> {
 
   Widget _liveColorChip(String name, int pct, ChannelResult ch, Color barColor) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.09),
         borderRadius: BorderRadius.circular(11),
@@ -851,19 +858,19 @@ class _ScanScreenState extends State<ScanScreen> {
           Row(
             children: [
               Container(
-                width: 14,
-                height: 14,
+                width: 11,
+                height: 11,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: Color(int.parse('FF${ch.hex.substring(1)}', radix: 16)),
-                  border: Border.all(color: Colors.white, width: 1.2),
+                  border: Border.all(color: Colors.white, width: 1.1),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
               Expanded(
-                child: Text(name, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                child: Text(name, style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
               ),
-              Text('$pct%', style: TextStyle(color: barColor, fontFamily: 'monospace', fontSize: 13, fontWeight: FontWeight.w800)),
+              Text('$pct%', style: TextStyle(color: barColor, fontFamily: 'monospace', fontSize: 11, fontWeight: FontWeight.w800)),
             ],
           ),
           const SizedBox(height: 5),
@@ -874,6 +881,51 @@ class _ScanScreenState extends State<ScanScreen> {
               minHeight: 4,
               backgroundColor: Colors.white.withValues(alpha: 0.16),
               valueColor: AlwaysStoppedAnimation<Color>(barColor),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _livePhChip(ChannelResult ch) {
+    final phNorm = ((ch.value - 4.5) / 3.5).clamp(0.0, 1.0);
+    final phColor = Color(int.parse('FF${ch.hex.substring(1)}', radix: 16));
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.09),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 11,
+                height: 11,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: phColor,
+                  border: Border.all(color: Colors.white, width: 1.1),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text('pH ${ch.level}', style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
+              ),
+              Text('${ch.value}', style: const TextStyle(color: Color(0xFF5EE68A), fontFamily: 'monospace', fontSize: 11, fontWeight: FontWeight.w800)),
+            ],
+          ),
+          const SizedBox(height: 5),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: phNorm,
+              minHeight: 4,
+              backgroundColor: Colors.white.withValues(alpha: 0.16),
+              valueColor: AlwaysStoppedAnimation<Color>(phColor),
             ),
           ),
         ],
@@ -916,7 +968,8 @@ class _ScanScreenState extends State<ScanScreen> {
   }
 }
 
-/// Overlay siluet persis bentuk alat CORTIS-PRESS di TENGAH layar (tanpa kotak warna samping!)
+/// Overlay siluet persis 3-ZONA (Trident Y-Plus):
+/// Kanal A (kiri atas: Kortisol), Kanal C (tengah atas: pH), Kanal B (kanan atas: Na+/Cl-)
 class _CenteredYPatchPainter extends CustomPainter {
   const _CenteredYPatchPainter();
 
@@ -925,15 +978,13 @@ class _CenteredYPatchPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
 
-    // 1. Kotak luar patch persegi membulat di tengah
-    final boxRect = Rect.fromCenter(center: Offset(w * 0.50, h * 0.44), width: w * 0.72, height: w * 0.72);
+    final boxRect = Rect.fromCenter(center: Offset(w * 0.50, h * 0.41), width: w * 0.80, height: w * 0.86);
     final boxPaint = Paint()
       ..color = const Color(0xCCFFFFFF)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.0;
     canvas.drawRRect(RRect.fromRectAndRadius(boxRect, const Radius.circular(28)), boxPaint);
 
-    // 2. Sudut hijau penanda presisi
     final corner = Paint()
       ..color = const Color(0xFF5EE68A)
       ..style = PaintingStyle.stroke
@@ -949,77 +1000,49 @@ class _CenteredYPatchPainter extends CustomPainter {
       corner,
     );
 
-    // 3. Siluet huruf Y + lingkaran Kanal A (kiri atas), Kanal B (kanan atas), & Inlet (bawah tengah)
-    final aCenter = Offset(w * 0.30, h * 0.39);
-    final bCenter = Offset(w * 0.70, h * 0.39);
-    final fork = Offset(w * 0.50, h * 0.465);
-    final inlet = Offset(w * 0.50, h * 0.56);
+    final aCenter = Offset(w * 0.27, h * 0.40);
+    final cCenter = Offset(w * 0.50, h * 0.34);
+    final bCenter = Offset(w * 0.73, h * 0.40);
+    final fork = Offset(w * 0.50, h * 0.475);
+    final inlet = Offset(w * 0.50, h * 0.57);
 
     final yLine = Paint()
       ..color = Colors.white.withValues(alpha: 0.72)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.6
       ..strokeCap = StrokeCap.round;
-    canvas.drawLine(aCenter + const Offset(16, 16), fork, yLine);
-    canvas.drawLine(bCenter + const Offset(-16, 16), fork, yLine);
+    canvas.drawLine(aCenter + const Offset(15, 15), fork, yLine);
+    canvas.drawLine(cCenter + const Offset(0, 22), fork, yLine);
+    canvas.drawLine(bCenter + const Offset(-15, 15), fork, yLine);
     canvas.drawLine(fork, inlet + const Offset(0, -16), yLine);
 
-    // Lingkaran Kanal A (Magenta)
-    canvas.drawCircle(
-      aCenter,
-      w * 0.11,
-      Paint()
-        ..color = const Color(0xFFFF6EA8)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.0,
-    );
-    // Lingkaran Kanal B (Biru)
-    canvas.drawCircle(
-      bCenter,
-      w * 0.11,
-      Paint()
-        ..color = const Color(0xFF64D2FF)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.0,
-    );
-    // Lingkaran Inlet Pad Bawah
-    canvas.drawCircle(
-      inlet,
-      w * 0.068,
-      Paint()
-        ..color = Colors.white.withValues(alpha: 0.8)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2,
-    );
+    final rZone = w * 0.092;
+    canvas.drawCircle(aCenter, rZone, Paint()..color = const Color(0xFFFF6EA8)..style = PaintingStyle.stroke..strokeWidth = 2.8);
+    canvas.drawCircle(cCenter, rZone * 0.94, Paint()..color = const Color(0xFF5EE68A)..style = PaintingStyle.stroke..strokeWidth = 2.8);
+    canvas.drawCircle(bCenter, rZone, Paint()..color = const Color(0xFF64D2FF)..style = PaintingStyle.stroke..strokeWidth = 2.8);
+    canvas.drawCircle(inlet, w * 0.064, Paint()..color = Colors.white.withValues(alpha: 0.8)..style = PaintingStyle.stroke..strokeWidth = 2.2);
 
-    // Titik putih acuan otomatis (Whatman paper substrate di tengah atas)
+    // Kotak putih kertas Whatman acuan Auto-WB (di dalam tepi atas bingkai patch)
     canvas.drawRect(
-      Rect.fromCenter(center: Offset(w * 0.50, h * 0.31), width: 32, height: 18),
-      Paint()
-        ..color = const Color(0x99FFFFFF)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4,
+      Rect.fromCenter(center: Offset(w * 0.50, h * 0.245), width: 34, height: 14),
+      Paint()..color = const Color(0x99FFFFFF)..style = PaintingStyle.stroke..strokeWidth = 1.4,
     );
 
     void drawTag(String text, Offset pos, Color color) {
       final tp = TextPainter(
         text: TextSpan(
           text: text,
-          style: TextStyle(
-            color: color,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w800,
-            shadows: const [Shadow(color: Colors.black87, blurRadius: 4)],
-          ),
+          style: TextStyle(color: color, fontSize: 10.5, fontWeight: FontWeight.w800, shadows: const [Shadow(color: Colors.black87, blurRadius: 4)]),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
       tp.paint(canvas, pos - Offset(tp.width / 2, 0));
     }
 
-    drawTag('Kanal A', aCenter + Offset(0, w * 0.125), const Color(0xFFFF9EC6));
-    drawTag('Kanal B', bCenter + Offset(0, w * 0.125), const Color(0xFF9EE4FF));
-    drawTag('Inlet', inlet + Offset(0, w * 0.078), Colors.white);
+    drawTag('Kanal A', aCenter + Offset(0, rZone + 5), const Color(0xFFFF9EC6));
+    drawTag('pH (C)', cCenter + Offset(0, -rZone * 0.94 - 14), const Color(0xFF9EFFB9));
+    drawTag('Kanal B', bCenter + Offset(0, rZone + 5), const Color(0xFF9EE4FF));
+    drawTag('Inlet', inlet + Offset(0, w * 0.072), Colors.white);
   }
 
   @override

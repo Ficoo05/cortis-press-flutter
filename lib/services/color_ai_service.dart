@@ -81,6 +81,7 @@ class ScanResult {
   final List<String> warnings;
   final ChannelResult kanalA;
   final ChannelResult kanalB;
+  final ChannelResult kanalC; // Kanal C terpisah: pH keringat (bromothymol blue)
   final String riskCode; // STABIL | BURNOUT | HIPERTENSI | GANDA
   final String riskTitle;
   final String riskSummary;
@@ -108,6 +109,7 @@ class ScanResult {
     required this.warnings,
     required this.kanalA,
     required this.kanalB,
+    required this.kanalC,
     required this.riskCode,
     required this.riskTitle,
     required this.riskSummary,
@@ -148,6 +150,9 @@ class ScanResult {
         'kanal_b_hsv': [kanalB.hsv.h, kanalB.hsv.s, kanalB.hsv.v],
         'kanal_b_lab': [kanalB.lab.l, kanalB.lab.a, kanalB.lab.b],
         'kanal_b_delta_e': kanalB.curveDeltaE,
+        'kanal_c_ph': kanalC.value,
+        'kanal_c_level': kanalC.level,
+        'kanal_c_hex': kanalC.hex,
         'risk_code': riskCode,
         'risk_title': riskTitle,
         'ai_summary': aiSummary,
@@ -367,6 +372,7 @@ class ColorAiService {
   static ScanResult analyzePatchCenterOnly({
     required RoiSample kanalARoi,
     required RoiSample kanalBRoi,
+    required RoiSample kanalCRoi,
     required RoiSample paperWhiteRoi,
     required CalibrationCurveSet curves,
     bool lowLightBoost = true,
@@ -407,6 +413,7 @@ class ColorAiService {
       measuredPatches: syntheticRef,
       kanalARoi: kanalARoi,
       kanalBRoi: kanalBRoi,
+      kanalCRoi: kanalCRoi,
       curves: curves,
       lowLightBoost: lowLightBoost,
       reactionMinute: reactionMinute,
@@ -419,7 +426,7 @@ class ColorAiService {
     // Tambahkan catatan ilmiah transparan bila cahaya cukup gelap atau mode Auto-WB aktif
     final updatedWarnings = [
       ...res.warnings,
-      'Mode Live Patch-Only: kalibrasi memakai putih kertas Whatman (luminansi ${wl.round()}/255). Untuk uji lab ISO 3160-2, bandingkan dengan strip mini matte.',
+      'Mode Live Patch-Only 3-Zona: kalibrasi memakai putih kertas Whatman (luminansi ${wl.round()}/255).',
     ];
 
     return ScanResult(
@@ -427,7 +434,7 @@ class ColorAiService {
       timestamp: res.timestamp,
       reactionMinute: res.reactionMinute,
       isLabCalibrated: res.isLabCalibrated,
-      calibrationMode: 'auto-wb-patch',
+      calibrationMode: 'auto-wb-patch-3z',
       confidence: res.confidence,
       deltaEBefore: res.deltaEBefore,
       deltaEAfter: res.deltaEAfter,
@@ -443,6 +450,7 @@ class ColorAiService {
       warnings: updatedWarnings,
       kanalA: res.kanalA,
       kanalB: res.kanalB,
+      kanalC: res.kanalC,
       riskCode: res.riskCode,
       riskTitle: res.riskTitle,
       riskSummary: res.riskSummary,
@@ -465,15 +473,17 @@ class ColorAiService {
     if (decoded == null) return null;
     final resized = decoded.width > 960 ? img.copyResize(decoded, width: 960) : decoded;
 
-    // Koordinat tepat di tengah mengikuti bentuk Y-channel patch!
-    // Kanal A (kiri atas), Kanal B (kanan atas), Putih kertas Whatman (tengah atas antara A & B)
-    final kanalARoi = sampleRegion(resized, nx: 0.30, ny: 0.39, nw: 0.14, nh: 0.14, circle: true);
-    final kanalBRoi = sampleRegion(resized, nx: 0.70, ny: 0.39, nw: 0.14, nh: 0.14, circle: true);
-    final paperWhiteRoi = sampleRegion(resized, nx: 0.50, ny: 0.31, nw: 0.12, nh: 0.08, circle: false);
+    // Koordinat tepat di tengah mengikuti bentuk 3-zona (Trident Y-Plus):
+    // Kanal A (kiri atas: Kortisol), Kanal C (tengah atas: pH), Kanal B (kanan atas: Na+/Cl-)
+    final kanalARoi = sampleRegion(resized, nx: 0.27, ny: 0.40, nw: 0.13, nh: 0.13, circle: true);
+    final kanalCRoi = sampleRegion(resized, nx: 0.50, ny: 0.34, nw: 0.12, nh: 0.12, circle: true);
+    final kanalBRoi = sampleRegion(resized, nx: 0.73, ny: 0.40, nw: 0.13, nh: 0.13, circle: true);
+    final paperWhiteRoi = sampleRegion(resized, nx: 0.50, ny: 0.245, nw: 0.14, nh: 0.05, circle: false);
 
     return analyzePatchCenterOnly(
       kanalARoi: kanalARoi,
       kanalBRoi: kanalBRoi,
+      kanalCRoi: kanalCRoi,
       paperWhiteRoi: paperWhiteRoi,
       curves: curves,
       reactionMinute: reactionMinute,
@@ -583,14 +593,16 @@ class ColorAiService {
         );
       }
 
-      // Sesuai posisi overlay Y-channel di tengah layar portrait:
-      final kanalARoi = sampleNorm(0.30, 0.39, 0.05);
-      final kanalBRoi = sampleNorm(0.70, 0.39, 0.05);
-      final paperWhiteRoi = sampleNorm(0.50, 0.31, 0.04);
+      // Sesuai posisi overlay 3-zona di tengah layar portrait:
+      final kanalARoi = sampleNorm(0.27, 0.40, 0.045);
+      final kanalCRoi = sampleNorm(0.50, 0.34, 0.045);
+      final kanalBRoi = sampleNorm(0.73, 0.40, 0.045);
+      final paperWhiteRoi = sampleNorm(0.50, 0.245, 0.035);
 
       return analyzePatchCenterOnly(
         kanalARoi: kanalARoi,
         kanalBRoi: kanalBRoi,
+        kanalCRoi: kanalCRoi,
         paperWhiteRoi: paperWhiteRoi,
         curves: curves,
         reactionMinute: reactionMinute,
@@ -635,6 +647,7 @@ class ColorAiService {
     required Map<String, RoiSample> measuredPatches,
     required RoiSample kanalARoi,
     required RoiSample kanalBRoi,
+    RoiSample? kanalCRoi,
     required CalibrationCurveSet curves,
     bool lowLightBoost = true,
     int reactionMinute = 15,
@@ -758,7 +771,7 @@ class ColorAiService {
 
     final chB = _evalChannel(
       key: 'kanalB',
-      label: 'Na⁺/Cl⁻ & pH (Hipertensi)',
+      label: 'Na⁺/Cl⁻ (Hipertensi)',
       unit: 'mM NaCl',
       rawRgb: kanalBRoi.rgb,
       calRgb: applyColor(kanalBRoi.rgb),
@@ -766,6 +779,19 @@ class ColorAiService {
       rendahMax: 60,
       sedangMax: 85,
       glarePct: kanalBRoi.glarePct,
+    );
+
+    final cSample = kanalCRoi ?? const RoiSample(rgb: [68, 174, 106], glarePct: 0, homogeneity: 95);
+    final chC = _evalChannel(
+      key: 'kanalC',
+      label: 'pH Keringat',
+      unit: 'pH',
+      rawRgb: cSample.rgb,
+      calRgb: applyColor(cSample.rgb),
+      points: curves.kanalC,
+      rendahMax: 5.5,
+      sedangMax: 7.2,
+      glarePct: cSample.glarePct,
     );
 
     // Klasifikasi Matriks Risiko Ganda 4 Kategori (Lampiran 5)
@@ -777,7 +803,7 @@ class ColorAiService {
     if (!aH && !bH) {
       riskCode = 'STABIL';
       riskTitle = 'Kondisi Fisiologis Stabil';
-      riskSummary = 'Kanal A (kortisol) dan Kanal B (Na⁺/Cl⁻ & pH) berada pada rentang normal.';
+      riskSummary = 'Kanal A (kortisol), Kanal B (Na⁺/Cl⁻), dan Kanal C (pH keringat ${chC.value}) berada pada rentang normal.';
       recs = [
         'Pertahankan istirahat cukup (7–8 jam) dan manajemen stres harian.',
         'Jaga hidrasi air putih yang seimbang sepanjang hari.',
@@ -786,7 +812,7 @@ class ColorAiService {
     } else if (aH && !bH) {
       riskCode = 'BURNOUT';
       riskTitle = 'Indikasi Burnout / Stres Akut';
-      riskSummary = 'Kanal A bergeser kuat ke magenta (kortisol tinggi), sedangkan Kanal B normal.';
+      riskSummary = 'Kanal A bergeser kuat ke magenta (kortisol tinggi), Kanal B normal, Kanal C pH ${chC.value} (${chC.level}).';
       recs = [
         'Disarankan istirahat cukup, jeda pemulihan, dan manajemen stres.',
         'Kurangi konsumsi kafein sementara waktu.',
@@ -795,7 +821,7 @@ class ColorAiService {
     } else if (!aH && bH) {
       riskCode = 'HIPERTENSI';
       riskTitle = 'Waspada Retensi Natrium / Risiko Hipertensi';
-      riskSummary = 'Kanal B bergeser ke merah bata/ungu (elektrolit tinggi), sedangkan Kanal A normal.';
+      riskSummary = 'Kanal B bergeser ke merah bata/ungu (elektrolit tinggi), Kanal A normal, Kanal C pH ${chC.value} (${chC.level}).';
       recs = [
         'Kurangi konsumsi garam harian dan makanan tinggi natrium.',
         'Lakukan pemeriksaan tekanan darah dengan tensimeter digital standar.',
@@ -804,7 +830,7 @@ class ColorAiService {
     } else {
       riskCode = 'GANDA';
       riskTitle = 'Zona Risiko Ganda (Stress-Induced Hypertension)';
-      riskSummary = 'Kedua kanal tinggi simultan: indikasi burnout disertai beban Na⁺/Cl⁻ & pH tinggi.';
+      riskSummary = 'Kanal A (kortisol) dan Kanal B (Na⁺/Cl⁻) tinggi simultan; Kanal C pH ${chC.value} (${chC.level}).';
       recs = [
         'Prioritaskan istirahat segera, hidrasi cukup, serta kurangi garam & kafein.',
         'Cek tekanan darah menggunakan tensimeter digital terkalibrasi.',
@@ -814,12 +840,12 @@ class ColorAiService {
 
     final warnings = <String>[];
     if (dEAfter > 5.5) {
-      warnings.add('Error kalibrasi kartu warna cukup tinggi (ΔE₀₀ = $dEAfter). Pastikan posisi kotak pas.');
+      warnings.add('Error kalibrasi warna cukup tinggi (ΔE₀₀ = $dEAfter). Pastikan posisi bingkai pas.');
     }
-    if (chA.curveDeltaE > 14 || chB.curveDeltaE > 14) {
-      warnings.add('Salah satu warna jauh dari lintasan reaksi kimia. Periksa pencahayaan & area ROI.');
+    if (chA.curveDeltaE > 14 || chB.curveDeltaE > 14 || chC.curveDeltaE > 14) {
+      warnings.add('Salah satu warna dari 3 zona jauh dari lintasan reaksi kimia. Periksa pencahayaan & area ROI.');
     }
-    if (chA.glarePct > 12 || chB.glarePct > 12) {
+    if (chA.glarePct > 12 || chB.glarePct > 12 || chC.glarePct > 12) {
       warnings.add('Terdeteksi pantulan silau pada film poliuretan L5. Miringkan HP sedikit.');
     }
     if (!curves.isLabCalibrated) {
@@ -828,13 +854,17 @@ class ColorAiService {
 
     final calScore = _clamp(100 - math.max(0, dEAfter - 1) * 7, 25, 100);
     final fitScore = (_clamp(100 - math.max(0, chA.curveDeltaE - 1.5) * 4.2, 0, 100) +
-            _clamp(100 - math.max(0, chB.curveDeltaE - 1.5) * 4.2, 0, 100)) /
-        2;
-    final conf = _clamp(calScore * 0.5 + fitScore * 0.5 - math.max(chA.glarePct, chB.glarePct), 15, 99).round();
+            _clamp(100 - math.max(0, chB.curveDeltaE - 1.5) * 4.2, 0, 100) +
+            _clamp(100 - math.max(0, chC.curveDeltaE - 1.5) * 4.2, 0, 100)) /
+        3;
+    final maxGlare = math.max(chA.glarePct, math.max(chB.glarePct, chC.glarePct));
+    final conf = _clamp(calScore * 0.45 + fitScore * 0.55 - maxGlare, 15, 99).round();
 
     final summary =
         'Koreksi $mode mendeteksi "$lightingLabel" dan menurunkan error warna ΔE₀₀ dari $dEBefore menjadi $dEAfter. '
-        'Kanal A (${chA.hex}) terbaca ${chA.value} (${chA.level}); Kanal B (${chB.hex}) terbaca ${chB.value} mM (${chB.level}). '
+        'Kanal A (${chA.hex}) terbaca ${chA.value} (${chA.level}); '
+        'Kanal B (${chB.hex}) terbaca ${chB.value} mM (${chB.level}); '
+        'Kanal C pH (${chC.hex}) terbaca pH ${chC.value} (${chC.level}). '
         'Klasifikasi: $riskTitle.';
 
     // Konteks Fisiologis (Jam Sirkadian, Durasi Tidur, Olahraga)
@@ -849,12 +879,16 @@ class ColorAiService {
     if (recentExercise) {
       contextNotes.add('Baru berolahraga (< 60 mnt): elektrolit Na⁺/Cl⁻ berfluktuasi akibat aktivitas fisik.');
     }
+    if (chC.value < 5.2) {
+      contextNotes.add('Kanal C pH keringat asam (pH ${chC.value}): cek potensi interferensi pH terhadap pembacaan Na⁺/Cl⁻ (Kanal B).');
+    } else if (chC.value > 7.2) {
+      contextNotes.add('Kanal C pH keringat basa (pH ${chC.value}): dapat memengaruhi indikator kimia Kanal B (perlu verifikasi lab).');
+    }
 
     // Quality Gate (stop-flow L5 + cahaya gelap + confidence rendah)
-    final maxGlare = math.max(chA.glarePct, chB.glarePct);
     var gateStatus = 'READY';
     var gateLabel = 'Kualitas Optimal';
-    var gateMsg = 'Pencahayaan seimbang dan strip referensi mini matte terkalibrasi.';
+    var gateMsg = 'Pencahayaan seimbang dan ketiga zona warna terdeteksi jelas.';
     final gateTips = <String>[];
 
     if (!stopFlowOk) {
@@ -862,8 +896,8 @@ class ColorAiService {
       gateLabel = 'Tunggu Indikator Stop-Flow L5';
       gateMsg = 'Indikator stop-flow L5 belum terisi merata (pad ≤ 60 μL). Pemindaian terlalu dini berisiko menghasilkan status "Normal" palsu.';
       gateTips.addAll([
-        'Tunggu hingga kedua zona Ø 5 mm terisi merata (maksimal ≤ 15 menit).',
-        'Aktifkan toggle "Stop-Flow OK" lalu potret ulang.',
+        'Tunggu hingga ketiga zona Ø 5 mm terisi merata (maksimal ≤ 15 menit).',
+        'Aktifkan toggle "Stop-Flow OK" lalu pindai ulang.',
       ]);
     } else if (rawWhiteLum < 68 || (dEAfter > 10 && rawWhiteLum < 100)) {
       gateStatus = 'BLOCKED';
@@ -912,6 +946,7 @@ class ColorAiService {
       warnings: warnings,
       kanalA: chA,
       kanalB: chB,
+      kanalC: chC,
       riskCode: riskCode,
       riskTitle: riskTitle,
       riskSummary: riskSummary,
@@ -966,18 +1001,26 @@ class ColorAiService {
     }
 
     final val = double.parse(bestConc.toStringAsFixed(1));
-    final level = val > sedangMax ? 'Tinggi' : (val > rendahMax ? 'Sedang' : 'Rendah');
+    final level = key == 'kanalC'
+        ? (val < 5.5 ? 'Asam' : (val > 7.2 ? 'Basa' : 'Normal'))
+        : (val > sedangMax ? 'Tinggi' : (val > rendahMax ? 'Sedang' : 'Rendah'));
     final interp = key == 'kanalA'
         ? (level == 'Tinggi'
             ? 'Pergeseran kuat ke magenta (formazan): indikasi kortisol tinggi.'
             : level == 'Sedang'
                 ? 'Transisi kuning–jingga menuju merah muda: stres sedang.'
                 : 'Mendekati kuning pucat baseline BT–TMAH: normal.')
-        : (level == 'Tinggi'
-            ? 'Pergeseran menuju merah bata/ungu: indikasi Na⁺/Cl⁻ tinggi.'
-            : level == 'Sedang'
-                ? 'Zona peralihan kuning-oranye: pantau asupan garam.'
-                : 'Rentang biru/hijau-kebiruan: elektrolit terkendali.');
+        : key == 'kanalC'
+            ? (level == 'Asam'
+                ? 'Warna kuning/kuning-hijau: keringat cenderung asam (pH < 5.5).'
+                : level == 'Basa'
+                    ? 'Warna biru: keringat cenderung basa (pH > 7.2).'
+                    : 'Warna hijau: pH keringat berada pada rentang fisiologis normal.')
+            : (level == 'Tinggi'
+                ? 'Pergeseran menuju merah bata/ungu: indikasi Na⁺/Cl⁻ tinggi.'
+                : level == 'Sedang'
+                    ? 'Zona peralihan kuning-oranye: pantau asupan garam.'
+                    : 'Rentang biru/hijau-kebiruan: elektrolit terkendali.');
 
     return ChannelResult(
       key: key,
@@ -1028,6 +1071,7 @@ class ColorAiService {
       measuredPatches: measured,
       kanalARoi: RoiSample(rgb: tint(pair.$1), glarePct: 2.0, homogeneity: 92),
       kanalBRoi: RoiSample(rgb: tint(pair.$2), glarePct: 2.0, homogeneity: 92),
+      kanalCRoi: RoiSample(rgb: tint([68, 174, 106]), glarePct: 1.5, homogeneity: 94), // Normal pH 6.5
       curves: CalibrationCurveSet.baseline,
       reactionMinute: 15,
     );

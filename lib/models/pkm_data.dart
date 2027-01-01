@@ -52,9 +52,9 @@ class PkmData {
     },
     {
       'id': 'L4',
-      'name': 'Zona Reaksi Ganda',
-      'material': 'Kertas saring 2 titik reaksi (Ø 5 mm)',
-      'func': 'Kanal A: BT–TMAH (kuning → magenta). Kanal B: Na⁺/Cl⁻ & pH bebas merkuri + bromothymol blue (kuning/biru → merah bata/ungu).',
+      'name': 'Zona Reaksi (3 Kanal)',
+      'material': 'Kertas saring 3 titik reaksi Ø 5 mm (pengembangan Trident dari desain awal 2 titik)',
+      'func': 'Kanal A: BT–TMAH (kuning → magenta, kortisol). Kanal C: bromothymol blue terpisah (kuning/hijau/biru, pH 4,5–8,0). Kanal B: Na⁺/Cl⁻ bebas merkuri (biru/kuning → merah bata/ungu).',
       'color': Color(0xFFC82B78),
     },
     {
@@ -181,12 +181,14 @@ class CalibrationCurveSet {
   final int minutePoint;
   final List<CalibrationPoint> kanalA;
   final List<CalibrationPoint> kanalB;
+  final List<CalibrationPoint> kanalC; // Kanal C terpisah: pH keringat (4.5 - 8.0)
 
   const CalibrationCurveSet({
     required this.isLabCalibrated,
     required this.minutePoint,
     required this.kanalA,
     required this.kanalB,
+    required this.kanalC,
   });
 
   static const CalibrationCurveSet baseline = CalibrationCurveSet(
@@ -207,6 +209,14 @@ class CalibrationCurveSet {
       CalibrationPoint(conc: 80, label: '80 mM', rgb: [198, 102, 58]),
       CalibrationPoint(conc: 100, label: '100 mM', rgb: [176, 62, 68]),
       CalibrationPoint(conc: 120, label: '120 mM', rgb: [122, 46, 128]),
+    ],
+    // Bromothymol blue: Kuning (Asam pH 4.5-5.5) -> Hijau (Normal pH 6.0-6.8) -> Biru (Basa pH 7.2-8.0)
+    kanalC: [
+      CalibrationPoint(conc: 4.5, label: 'pH 4.5 (Asam)', rgb: [235, 208, 48]),
+      CalibrationPoint(conc: 5.5, label: 'pH 5.5 (Asam Ringan)', rgb: [188, 208, 62]),
+      CalibrationPoint(conc: 6.5, label: 'pH 6.5 (Normal)', rgb: [68, 174, 106]),
+      CalibrationPoint(conc: 7.2, label: 'pH 7.2 (Netral-Basa)', rgb: [48, 150, 164]),
+      CalibrationPoint(conc: 8.0, label: 'pH 8.0 (Basa)', rgb: [42, 106, 198]),
     ],
   );
 }

@@ -153,12 +153,14 @@ class _ResultScreenState extends State<ResultScreen> {
 
           const SizedBox(height: 12),
 
-          // 2. Ringkasan 2 Kanal Simpel
+          // 2. Ringkasan 3 Kanal (Kortisol, pH Terpisah, Na⁺/Cl⁻)
           Row(
             children: [
-              Expanded(child: _channelSimpleCard(r.kanalA, 'Kanal A', const Color(0xFFC82B78))),
-              const SizedBox(width: 10),
-              Expanded(child: _channelSimpleCard(r.kanalB, 'Kanal B', const Color(0xFF1496C9))),
+              Expanded(child: _channelSimpleCard(r.kanalA, 'A • Kortisol', const Color(0xFFD82C7D))),
+              const SizedBox(width: 8),
+              Expanded(child: _channelSimpleCard(r.kanalC, 'C • pH', const Color(0xFF248A3D))),
+              const SizedBox(width: 8),
+              Expanded(child: _channelSimpleCard(r.kanalB, 'B • Na⁺/Cl⁻', const Color(0xFF007AFF))),
             ],
           ),
 
@@ -240,6 +242,9 @@ class _ResultScreenState extends State<ResultScreen> {
                 _techRow('Kanal A RGB / Hex', '${r.kanalA.rgb.join(", ")} (${r.kanalA.hex})'),
                 _techRow('Kanal A HSV', '${r.kanalA.hsv.h}°, ${r.kanalA.hsv.s}%, ${r.kanalA.hsv.v}%'),
                 _techRow('Kanal A CIELAB', 'L*${r.kanalA.lab.l} a*${r.kanalA.lab.a} b*${r.kanalA.lab.b}'),
+                _techRow('Kanal C (pH) RGB', '${r.kanalC.rgb.join(", ")} (${r.kanalC.hex})'),
+                _techRow('Kanal C (pH) HSV', '${r.kanalC.hsv.h}°, ${r.kanalC.hsv.s}%, ${r.kanalC.hsv.v}%'),
+                _techRow('Kanal C (pH) CIELAB', 'L*${r.kanalC.lab.l} a*${r.kanalC.lab.a} b*${r.kanalC.lab.b}'),
                 _techRow('Kanal B RGB / Hex', '${r.kanalB.rgb.join(", ")} (${r.kanalB.hex})'),
                 _techRow('Kanal B HSV', '${r.kanalB.hsv.h}°, ${r.kanalB.hsv.s}%, ${r.kanalB.hsv.v}%'),
                 _techRow('Kanal B CIELAB', 'L*${r.kanalB.lab.l} a*${r.kanalB.lab.a} b*${r.kanalB.lab.b}'),
@@ -313,42 +318,57 @@ class _ResultScreenState extends State<ResultScreen> {
 
   Widget _channelSimpleCard(ChannelResult ch, String tag, Color accent) {
     return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(tag, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: accent)),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(ch.level, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: accent)),
-                ),
-              ],
+            Text(
+              tag,
+              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: accent),
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 3),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                ch.level,
+                style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: accent),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             const SizedBox(height: 6),
-            Text('${ch.value}', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-            Text(ch.unit, style: const TextStyle(fontSize: 11, color: Color(0xFF5A6E6C))),
-            const SizedBox(height: 8),
+            Text('${ch.value}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            Text(
+              ch.unit,
+              style: const TextStyle(fontSize: 9.5, color: Color(0xFF5A6E6C)),
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 6),
             Row(
               children: [
                 Container(
-                  width: 18,
-                  height: 18,
+                  width: 14,
+                  height: 14,
                   decoration: BoxDecoration(
                     color: Color(int.parse('FF${ch.hex.substring(1)}', radix: 16)),
-                    borderRadius: BorderRadius.circular(5),
+                    borderRadius: BorderRadius.circular(4),
                     border: Border.all(color: Colors.black12),
                   ),
                 ),
-                const SizedBox(width: 6),
-                Text(ch.hex, style: const TextStyle(fontFamily: 'monospace', fontSize: 11)),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    ch.hex,
+                    style: const TextStyle(fontFamily: 'monospace', fontSize: 9.5),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ],
             ),
           ],
