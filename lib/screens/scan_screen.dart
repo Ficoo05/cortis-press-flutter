@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import '../models/pkm_data.dart';
 import '../services/color_ai_service.dart';
 import '../services/supabase_service.dart';
 import '../theme/jkn_theme.dart';
@@ -35,7 +37,14 @@ class _ScanScreenState extends State<ScanScreen> {
   // Hasil live otomatis yang terus diperbarui saat kamera diarahkan
   ScanResult? _liveResult;
   DateTime _lastAnalyze = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _cooldownUntil = DateTime.fromMillisecondsSinceEpoch(0);
   bool _livePaused = false;
+
+  // Detektor kestabilan otomatis → otomatis muncul pop-up detail saat akurat!
+  bool _autoPopupEnabled = true;
+  bool _popupOpen = false;
+  int _stableCount = 0; // butuh 3 pembacaan akurat berturut-turut (~1.2 dtk)
+  ScanResult? _lastStableCandidate;
 
   // Protokol ilmiah PKM-KC
   int _reactionMinute = 15;
@@ -113,10 +122,256 @@ class _ScanScreenState extends State<ScanScreen> {
       );
       if (res != null && mounted) {
         setState(() => _liveResult = res);
+        _checkAutoPopup(res);
       }
     }).catchError((_) {
       _streaming = false;
     });
+  }
+
+  void _checkAutoPopup(ScanResult res) {
+    if (!_autoPopupEnabled || _popupOpen || _livePaused) return;
+    if (DateTime.now().isBefore(_cooldownUntil)) return;
+
+    // Pastikan warna benar-benar akurat & bukan gambar acak/gelap
+    final isAccurate = res.qualityGateStatus == 'READY' &&
+        res.confidence >= 72 &&
+        res.whiteLum >= 95 &&
+        res.kanalA.curveDeltaE <= 12.0 &&
+        res.kanalB.curveDeltaE <= 12.0;
+
+    if (!isAccurate) {
+      if (_stableCount != 0) setState(() => _stableCount = 0);
+      _lastStableCandidate = null;
+      return;
+    }
+
+    if (_lastStableCandidate != null) {
+      final dA = ColorAiService.deltaE2000(_lastStableCandidate!.kanalA.lab, res.kanalA.lab);
+      final dB = ColorAiService.deltaE2000(_lastStableCandidate!.kanalB.lab, res.kanalB.lab);
+      if (dA < 6.5 && dB < 6.5 && _lastStableCandidate!.riskCode == res.riskCode) {
+        _stableCount++;
+      } else {
+        _stableCount = 1;
+      }
+    } else {
+      _stableCount = 1;
+    }
+    _lastStableCandidate = res;
+    if (mounted) setState(() {});
+
+    // Setelah 3 pembacaan akurat berturut-turut (~1,2 dtk) → otomatis buka pop-up detail!
+    if (_stableCount >= 3) {
+      _stableCount = 0;
+      _showAutoDetailPopup(res);
+    }
+  }
+
+  Future<void> _showAutoDetailPopup(ScanResult res) async {
+    if (!mounted || _popupOpen) return;
+    _popupOpen = true;
+    widget.onScanCompleted(res);
+    HapticFeedback.mediumImpact();
+
+    final accent = _riskColor(res.riskCode);
+    bool saving = false;
+    String? savedMsg;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: JknColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.72,
+          minChildSize: 0.45,
+          maxChildSize: 0.92,
+          builder: (_, scrollCtrl) => ListView(
+            controller: scrollCtrl,
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+            children: [
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4.5,
+                  decoration: BoxDecoration(color: Colors.black12, borderRadius: BorderRadius.circular(99)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(color: const Color(0xFFEAF9EE), borderRadius: BorderRadius.circular(999)),
+                    child: Text(
+                      '✓ Terdeteksi Otomatis • ${res.confidence}%',
+                      style: const TextStyle(color: Color(0xFF248A3D), fontSize: 11.5, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const Spacer(),
+                  Text('Menit ke-${res.reactionMinute}', style: const TextStyle(fontSize: 11.5, color: JknColors.textMuted)),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: accent.withValues(alpha: 0.35)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(res.riskTitle, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: accent, height: 1.2)),
+                    const SizedBox(height: 5),
+                    Text(res.riskSummary, style: const TextStyle(fontSize: 13, color: JknColors.textDark)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(child: _popupChannelTile('Kanal A (Kortisol)', res.kanalA)),
+                  const SizedBox(width: 10),
+                  Expanded(child: _popupChannelTile('Kanal B (Na⁺/Cl⁻)', res.kanalB)),
+                ],
+              ),
+              if (res.contextNotes.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: const Color(0xFFFFF5E0), borderRadius: BorderRadius.circular(12)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Konteks Fisiologis', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: Color(0xFF8C5200))),
+                      ...res.contextNotes.map((n) => Text('• $n', style: const TextStyle(fontSize: 11.5, color: Color(0xFF6B4100)))),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              const Text('Rekomendasi Skrining', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+              const SizedBox(height: 6),
+              ...res.recommendations.map(
+                (rec) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.check_circle_rounded, size: 16, color: accent),
+                      const SizedBox(width: 7),
+                      Expanded(child: Text(rec, style: const TextStyle(fontSize: 12.8))),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: const Text('Detail Teknis AI (RGB / HSV / CIELAB / ΔE₀₀)',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: JknColors.primary)),
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Kanal A: ${res.kanalA.hex} • RGB(${res.kanalA.rgb.join(", ")}) • HSV(${res.kanalA.hsv.h}°, ${res.kanalA.hsv.s}%, ${res.kanalA.hsv.v}%) • ΔE₀₀=${res.kanalA.curveDeltaE}\n'
+                      'Kanal B: ${res.kanalB.hex} • RGB(${res.kanalB.rgb.join(", ")}) • HSV(${res.kanalB.hsv.h}°, ${res.kanalB.hsv.s}%, ${res.kanalB.hsv.v}%) • ΔE₀₀=${res.kanalB.curveDeltaE}\n'
+                      'Kalibrasi: ${res.calibrationMode} • ΔE₀₀ ${res.deltaEBefore} → ${res.deltaEAfter}',
+                      style: const TextStyle(fontSize: 11, fontFamily: 'monospace', color: JknColors.textMuted, height: 1.45),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.qr_code_scanner_rounded),
+                      label: const Text('Pindai Ulang'),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: saving || savedMsg != null
+                          ? null
+                          : () async {
+                              setSheet(() => saving = true);
+                              final m = await AppSupabaseService.saveScan(res);
+                              setSheet(() {
+                                saving = false;
+                                savedMsg = m;
+                              });
+                            },
+                      icon: Icon(savedMsg != null ? Icons.cloud_done_rounded : Icons.bookmark_add_rounded),
+                      label: Text(savedMsg != null ? 'Tersimpan' : (saving ? 'Menyimpan...' : 'Simpan')),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: JknColors.primary,
+                        minimumSize: const Size.fromHeight(46),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Catatan: ${PkmData.disclaimer}',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 10.5, color: JknColors.textSoft),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    _popupOpen = false;
+    _lastStableCandidate = null;
+    // Beri jeda 1,8 detik sebelum mengunci ulang supaya tidak langsung pop-up terus
+    _cooldownUntil = DateTime.now().add(const Duration(milliseconds: 1800));
+  }
+
+  Widget _popupChannelTile(String title, ChannelResult ch) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF5F6FA),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: JknColors.textMuted)),
+          const SizedBox(height: 5),
+          Row(
+            children: [
+              Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Color(int.parse('FF${ch.hex.substring(1)}', radix: 16)),
+                  border: Border.all(color: Colors.black12),
+                ),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(ch.level, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text('${ch.value} ${ch.unit}', style: const TextStyle(fontSize: 11, color: JknColors.textMuted)),
+        ],
+      ),
+    );
   }
 
   Future<void> _setZoom(double z) async {
@@ -446,6 +701,42 @@ class _ScanScreenState extends State<ScanScreen> {
                               Text(
                                 '${live.confidence}%',
                                 style: const TextStyle(color: Color(0xFF64D2FF), fontFamily: 'monospace', fontWeight: FontWeight.w700, fontSize: 12),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          // Indikator progres penguncian otomatis menuju pop-up detail
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(99),
+                            child: LinearProgressIndicator(
+                              value: _autoPopupEnabled ? (_stableCount / 3.0).clamp(0.0, 1.0) : 0.0,
+                              minHeight: 4,
+                              backgroundColor: Colors.white.withValues(alpha: 0.14),
+                              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF5EE68A)),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                _autoPopupEnabled
+                                    ? (_stableCount > 0
+                                        ? 'Mengunci otomatis (${_stableCount}/3)... tahan posisi'
+                                        : 'Paskan patch agar pop-up detail terbuka otomatis')
+                                    : 'Auto-popup dimatikan',
+                                style: const TextStyle(color: Colors.white60, fontSize: 10),
+                              ),
+                              GestureDetector(
+                                onTap: () => setState(() => _autoPopupEnabled = !_autoPopupEnabled),
+                                child: Text(
+                                  _autoPopupEnabled ? 'Auto: ON' : 'Auto: OFF',
+                                  style: TextStyle(
+                                    color: _autoPopupEnabled ? const Color(0xFF5EE68A) : Colors.white54,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
                             ],
                           ),
