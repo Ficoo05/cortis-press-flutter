@@ -26,7 +26,9 @@ jobs:
           cache: true
 
       - name: Buat platform Android & iOS
-        run: flutter create --platforms=android,ios --project-name cortis_press .
+        run: |
+          flutter create --platforms=android,ios --project-name cortis_press .
+          rm -f test/widget_test.dart
 
       - name: Tambahkan izin Kamera di AndroidManifest
         run: |
