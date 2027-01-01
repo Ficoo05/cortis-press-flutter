@@ -5,14 +5,15 @@ import '../services/supabase_service.dart';
 
 class LabInfoScreen extends StatefulWidget {
   final ScanResult? latestResult;
-  const LabInfoScreen({super.key, this.latestResult});
+  final int initialTab;
+  const LabInfoScreen({super.key, this.latestResult, this.initialTab = 0});
 
   @override
   State<LabInfoScreen> createState() => _LabInfoScreenState();
 }
 
 class _LabInfoScreenState extends State<LabInfoScreen> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 2, vsync: this);
+  late final TabController _tabs = TabController(length: 2, vsync: this, initialIndex: widget.initialTab);
   final _volCtrl = TextEditingController();
   final _sysCtrl = TextEditingController(text: '120');
   final _diaCtrl = TextEditingController(text: '80');
@@ -100,7 +101,7 @@ class _LabInfoScreenState extends State<LabInfoScreen> with SingleTickerProvider
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text(s['value']!, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFF0D6B66))),
+                        Text(s['value']!, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFF1496C9))),
                         Text(s['label']!, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
                         Text('${s['sub']} (${s['source']})', style: const TextStyle(fontSize: 10, color: Color(0xFF607472))),
                       ],
@@ -280,8 +281,9 @@ class _LabInfoScreenState extends State<LabInfoScreen> with SingleTickerProvider
           icon: const Icon(Icons.save_rounded),
           label: const Text('Simpan Data Validasi'),
           style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFF0D6B66),
+            backgroundColor: const Color(0xFF1496C9),
             minimumSize: const Size.fromHeight(50),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
         ),
         const SizedBox(height: 20),

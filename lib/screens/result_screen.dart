@@ -21,26 +21,26 @@ class _ResultScreenState extends State<ResultScreen> {
   Color _toneColor(String code) {
     switch (code) {
       case 'STABIL':
-        return const Color(0xFF0E855C);
+        return const Color(0xFF0C9D61);
       case 'BURNOUT':
-        return const Color(0xFFB86C08);
+        return const Color(0xFFFE9B0E);
       case 'HIPERTENSI':
-        return const Color(0xFFB8441E);
+        return const Color(0xFFEC6A2C);
       default:
-        return const Color(0xFFBF2649);
+        return const Color(0xFFEC2D30);
     }
   }
 
   Color _toneBg(String code) {
     switch (code) {
       case 'STABIL':
-        return const Color(0xFFE6F6EF);
+        return const Color(0xFFE5F5EC);
       case 'BURNOUT':
-        return const Color(0xFFFEF5E5);
+        return const Color(0xFFFFF7E1);
       case 'HIPERTENSI':
-        return const Color(0xFFFDEFEA);
+        return const Color(0xFFFFF1EB);
       default:
-        return const Color(0xFFFCEBF0);
+        return const Color(0xFFFEF2F2);
     }
   }
 
@@ -110,7 +110,7 @@ class _ResultScreenState extends State<ResultScreen> {
             children: [
               Expanded(child: _channelSimpleCard(r.kanalA, 'Kanal A', const Color(0xFFC82B78))),
               const SizedBox(width: 10),
-              Expanded(child: _channelSimpleCard(r.kanalB, 'Kanal B', const Color(0xFF1F78B4))),
+              Expanded(child: _channelSimpleCard(r.kanalB, 'Kanal B', const Color(0xFF1496C9))),
             ],
           ),
 
@@ -152,7 +152,7 @@ class _ResultScreenState extends State<ResultScreen> {
             label: Text(_savedMessage ?? (_saving ? 'Menyimpan...' : 'Simpan ke Riwayat')),
             style: FilledButton.styleFrom(
               minimumSize: const Size.fromHeight(50),
-              backgroundColor: const Color(0xFF0D6B66),
+              backgroundColor: const Color(0xFF1496C9),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
           ),

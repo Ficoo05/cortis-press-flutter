@@ -2,176 +2,327 @@ import 'package:flutter/material.dart';
 import '../models/pkm_data.dart';
 import '../services/color_ai_service.dart';
 import '../services/supabase_service.dart';
+import '../theme/jkn_theme.dart';
 import 'result_screen.dart';
 
+/// Beranda mengikuti struktur & token warna Figma:
+/// "Mobile JKN — UI/UX Case Study & Redesign" (frame Home Page 714:2103)
+/// - Header 74px (greeting + status cloud)
+/// - Kartu Status Utama (~137px, gradient #005B80 → #26A8DB)
+/// - 4 Menu Cepat Ikonik (Our Features)
+/// - Carousel Informasi horizontal (320×140 style)
+/// - Kartu Edukasi & Panduan vertikal (Latest news style)
 class HomeScreen extends StatelessWidget {
   final ScanResult? latestResult;
   final VoidCallback onStartScan;
-  final VoidCallback onOpenLab;
+  final VoidCallback onOpenInfo;
+  final VoidCallback onOpenPss10;
 
   const HomeScreen({
     super.key,
     required this.latestResult,
     required this.onStartScan,
-    required this.onOpenLab,
+    required this.onOpenInfo,
+    required this.onOpenPss10,
   });
+
+  void _showReferenceCardDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Kartu Referensi Warna 2×3', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Foto patch CORTIS-PRESS berdampingan dengan kartu ini agar AI (CCM 3×4) menghilangkan bias lampu.',
+              style: TextStyle(fontSize: 12.5, color: JknColors.textMuted),
+            ),
+            const SizedBox(height: 12),
+            GridView.count(
+              crossAxisCount: 3,
+              shrinkWrap: true,
+              mainAxisSpacing: 6,
+              crossAxisSpacing: 6,
+              childAspectRatio: 1.35,
+              children: kReferencePatches
+                  .map(
+                    (p) => Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Color(int.parse('FF${p.hex.substring(1)}', radix: 16)),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: JknColors.border),
+                      ),
+                      child: Text(
+                        p.id,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: (p.id == 'W' || p.id == 'Y') ? JknColors.textDark : Colors.white,
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            style: FilledButton.styleFrom(backgroundColor: JknColors.primary),
+            child: const Text('Mengerti'),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(18),
+    final statusTitle = latestResult?.riskTitle ?? 'Belum Ada Pemindaian';
+    final statusSub = latestResult != null
+        ? 'Kanal A: ${latestResult!.kanalA.level} • Kanal B: ${latestResult!.kanalB.level} • ΔE₀₀ ${latestResult!.deltaEAfter}'
+        : 'Tempel patch ≤ 60 μL lalu pindai bersama kartu warna 2×3';
+
+    return Scaffold(
+      backgroundColor: JknColors.bg,
+      body: Column(
         children: [
-          // Header ringan
-          Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Color(0xFF0D6B66), Color(0xFF0F4C5C)]),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(Icons.water_drop_rounded, color: Colors.white, size: 22),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      PkmData.brand,
-                      style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: 0.3),
-                    ),
-                    Text(
-                      AppSupabaseService.isConfigured ? 'Cloud Supabase Aktif' : 'Mode Offline Lokal',
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF566B69)),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 18),
-
-          // Hero Card dengan 1 Tombol Aksi Utama
+          // 1. Header ala Mobile JKN Redesign (74px + status bar safe area)
           Container(
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF0D6B66), Color(0xFF0D4E5B)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(22),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            color: JknColors.surface,
+            padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 12, 16, 12),
+            child: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  width: 44,
+                  height: 44,
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(999),
+                    gradient: const LinearGradient(
+                      colors: [JknColors.primaryDeep, JknColors.primaryLight],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                  child: const Text(
-                    'PKM-KC • Skrining Non-Invasif ≤ 15 Menit',
-                    style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.w600),
+                  child: const Icon(Icons.water_drop_rounded, color: Colors.white, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Halo, CORTIS-PRESS',
+                        style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: JknColors.textDark),
+                      ),
+                      Text(
+                        AppSupabaseService.isConfigured
+                            ? 'Terhubung ke Supabase Cloud'
+                            : 'Mode Skrining Offline • PKM-KC',
+                        style: const TextStyle(fontSize: 11.5, color: JknColors.textMuted),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Cek risiko burnout & hipertensi dari keringat',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white, height: 1.2),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Arahkan kamera ke patch CORTIS-PRESS bersama kartu warna 2×3. AI akan mengoreksi pencahayaan secara otomatis.',
-                  style: TextStyle(fontSize: 13.5, color: Colors.white.withValues(alpha: 0.88), height: 1.45),
-                ),
-                const SizedBox(height: 18),
-                FilledButton.icon(
-                  onPressed: onStartScan,
-                  icon: const Icon(Icons.qr_code_scanner_rounded),
-                  label: const Text('Pindai Patch Sekarang', style: TextStyle(fontWeight: FontWeight.w700)),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: const Color(0xFF0D6B66),
-                    minimumSize: const Size.fromHeight(50),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                IconButton(
+                  onPressed: onOpenInfo,
+                  icon: Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: JknColors.primaryTint,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.notifications_none_rounded, color: JknColors.primaryDeep, size: 20),
                   ),
                 ),
               ],
             ),
           ),
 
-          const SizedBox(height: 16),
-
-          // Hasil Terakhir (jika sudah scan)
-          if (latestResult != null) ...[
-            Card(
-              child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                leading: CircleAvatar(
-                  backgroundColor: cs.primaryContainer,
-                  child: Icon(Icons.analytics_rounded, color: cs.primary),
+          // Scrollable Body
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              children: [
+                // 2. Hero Status Card (~137px feel, khas kartu peserta Mobile JKN Redesign)
+                InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: latestResult != null
+                      ? () => Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => ResultScreen(result: latestResult!)),
+                          )
+                      : onStartScan,
+                  child: Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [JknColors.primaryDeep, JknColors.primary, JknColors.primaryLight],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0x281496C9), blurRadius: 16, offset: Offset(0, 6)),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                latestResult != null ? 'Skrining Terakhir • ${latestResult!.confidence}%' : 'Kartu Skrining Ganda',
+                                style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            const Icon(Icons.verified_user_outlined, color: Colors.white70, size: 19),
+                          ],
+                        ),
+                        const SizedBox(height: 11),
+                        Text(
+                          statusTitle,
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white, height: 1.2),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          statusSub,
+                          style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.88)),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton.icon(
+                                onPressed: onStartScan,
+                                icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                                label: const Text('Pindai Patch Sekarang', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: Colors.white,
+                                  foregroundColor: JknColors.primaryDeep,
+                                  minimumSize: const Size.fromHeight(40),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-                title: Text(latestResult!.riskTitle, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                subtitle: Text(
-                  'ΔE₀₀: ${latestResult!.deltaEAfter} • Keyakinan ${latestResult!.confidence}%',
-                  style: const TextStyle(fontSize: 12),
+
+                const SizedBox(height: 22),
+
+                // 3. 4-Column Quick Features Row (Our Features — 4 × rounded icon tile)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _quickFeature(Icons.qr_code_scanner_rounded, 'Scan AI', JknColors.primary, onStartScan),
+                    _quickFeature(Icons.palette_outlined, 'Kartu\nWarna', JknColors.kanalA, () => _showReferenceCardDialog(context)),
+                    _quickFeature(Icons.psychology_alt_outlined, 'Tes\nPSS-10', JknColors.warning, onOpenPss10),
+                    _quickFeature(Icons.science_outlined, 'Lab\nISO', JknColors.success, onOpenInfo),
+                  ],
                 ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => ResultScreen(result: latestResult!)),
+
+                const SizedBox(height: 24),
+
+                // 4. Horizontal Carousel: Informasi (sesuai Mobile JKN 320×140 card row)
+                const Text(
+                  'Informasi',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: JknColors.textDark),
                 ),
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 136,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      _infoBannerCard(
+                        badge: 'WHO 2025',
+                        value: '43%',
+                        title: 'Prevalensi Hipertensi RI',
+                        desc: '~61,5 juta jiwa, tingkat terkendali baru 5%.',
+                        bg: JknColors.primaryDeep,
+                        accent: JknColors.primarySky,
+                      ),
+                      const SizedBox(width: 14),
+                      _infoBannerCard(
+                        badge: 'SKI 2023',
+                        value: '91,3%',
+                        title: 'Pola Konsumsi Kafein',
+                        desc: 'Disertai 17,4% makanan asin & 11% berminyak.',
+                        bg: JknColors.success,
+                        accent: const Color(0xFF97D4B4),
+                      ),
+                      const SizedBox(width: 14),
+                      _infoBannerCard(
+                        badge: 'CORTIS-PRESS',
+                        value: '≤ 15 mnt',
+                        title: 'Patch 5 Lapis Bebas Baterai',
+                        desc: 'Ukuran 25×25 mm, ≤ 60 μL keringat, bebas merkuri.',
+                        bg: const Color(0xFF0F7DA8),
+                        accent: JknColors.primaryTint,
+                      ),
+                    ],
+                  ),
+                ),
 
-          // 3 Langkah Singkat
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 4),
-            child: Text('Cara Pakai Singkat', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              _stepMini('1', 'Tempel', 'Lengan bawah\n≤ 60 μL'),
-              const SizedBox(width: 10),
-              _stepMini('2', 'Tunggu', 'Reaksi warna\n≤ 15 menit'),
-              const SizedBox(width: 10),
-              _stepMini('3', 'Pindai', 'Bersama kartu\nwarna 2×3'),
-            ],
-          ),
+                const SizedBox(height: 24),
 
-          const SizedBox(height: 14),
-
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.science_rounded, color: Color(0xFF0D6B66)),
-              title: const Text('Info PKM, Kurva Lab & PSS-10', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              subtitle: const Text('Arsitektur 5 lapis, ISO 3160-2, & validasi relawan', style: TextStyle(fontSize: 12)),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: onOpenLab,
-            ),
-          ),
-
-          const SizedBox(height: 14),
-
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFE9F4F2),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Text(
-              'Catatan Penting: ${PkmData.disclaimer}',
-              style: TextStyle(fontSize: 11.5, color: Color(0xFF284C49)),
+                // 5. Edukasi & Panduan (gaya "Latest news" + "Lainnya")
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Edukasi & Panduan',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: JknColors.textDark),
+                    ),
+                    TextButton(
+                      onPressed: onOpenInfo,
+                      child: const Text('Lihat Semua', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: JknColors.primary)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                _newsCard(
+                  tag: 'Kanal A • Burnout',
+                  tagColor: JknColors.kanalA,
+                  tagBg: const Color(0xFFFBEAF3),
+                  title: 'Hubungan Kortisol Keringat & Stres Kronis',
+                  desc: 'Stres berkepanjangan mengaktifkan aksis HPA yang meningkatkan kortisol (reagen BT–TMAH: kuning pucat → magenta).',
+                  onTap: onOpenInfo,
+                ),
+                const SizedBox(height: 12),
+                _newsCard(
+                  tag: 'Kanal B • Hipertensi',
+                  tagColor: JknColors.primaryDeep,
+                  tagBg: JknColors.primaryTint,
+                  title: 'Dinamika Natrium/Klorida (20–120 mM) & pH',
+                  desc: 'Indikator bebas merkuri + bromothymol blue berubah dari kuning/biru ke merah bata/ungu sebagai sinyal retensi natrium.',
+                  onTap: onOpenInfo,
+                ),
+                const SizedBox(height: 12),
+                _newsCard(
+                  tag: 'Catatan Penting',
+                  tagColor: JknColors.warning,
+                  tagBg: JknColors.warningSoft,
+                  title: 'Alat Skrining Dini Preventif',
+                  desc: PkmData.disclaimer,
+                  onTap: onOpenInfo,
+                ),
+              ],
             ),
           ),
         ],
@@ -179,22 +330,111 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  Widget _stepMini(String num, String title, String sub) {
-    return Expanded(
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            children: [
-              CircleAvatar(
-                radius: 13,
-                backgroundColor: const Color(0xFFE0F1EF),
-                child: Text(num, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: Color(0xFF0D6B66))),
+  Widget _quickFeature(IconData icon, String label, Color accent, VoidCallback onTap) {
+    return SizedBox(
+      width: 78,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Column(
+          children: [
+            Container(
+              width: 58,
+              height: 58,
+              decoration: BoxDecoration(
+                color: JknColors.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: JknColors.border),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x0D005B80), blurRadius: 8, offset: Offset(0, 3)),
+                ],
               ),
-              const SizedBox(height: 6),
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+              child: Icon(icon, color: accent, size: 26),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: JknColors.textDark, height: 1.2),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _infoBannerCard({
+    required String badge,
+    required String value,
+    required String title,
+    required String desc,
+    required Color bg,
+    required Color accent,
+  }) {
+    return Container(
+      width: 280,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(badge, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
+              ),
+              Text(value, style: TextStyle(color: accent, fontSize: 22, fontWeight: FontWeight.w800)),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w800)),
               const SizedBox(height: 2),
-              Text(sub, textAlign: TextAlign.center, style: const TextStyle(fontSize: 10.5, color: Color(0xFF5D706E))),
+              Text(desc, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 11.5)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _newsCard({
+    required String tag,
+    required Color tagColor,
+    required Color tagBg,
+    required String title,
+    required String desc,
+    required VoidCallback onTap,
+  }) {
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(color: tagBg, borderRadius: BorderRadius.circular(999)),
+                child: Text(tag, style: TextStyle(color: tagColor, fontSize: 10.5, fontWeight: FontWeight.w700)),
+              ),
+              const SizedBox(height: 8),
+              Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: JknColors.textDark)),
+              const SizedBox(height: 4),
+              Text(desc, style: const TextStyle(fontSize: 12, color: JknColors.textMuted, height: 1.4)),
             ],
           ),
         ),

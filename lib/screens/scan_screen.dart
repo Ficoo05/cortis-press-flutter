@@ -240,8 +240,9 @@ class _ScanScreenState extends State<ScanScreen> {
                         icon: Icon(_camReady ? Icons.camera_alt_rounded : Icons.auto_awesome_rounded),
                         label: Text(_camReady ? 'Potret & Analisis' : 'Demo Analisis AI'),
                         style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF0D6B66),
+                          backgroundColor: const Color(0xFF1496C9),
                           minimumSize: const Size.fromHeight(48),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),
                       ),
                     ),

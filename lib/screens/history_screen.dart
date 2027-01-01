@@ -31,13 +31,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Color _badgeColor(String? code) {
     switch (code) {
       case 'STABIL':
-        return const Color(0xFF0E855C);
+        return const Color(0xFF0C9D61);
       case 'BURNOUT':
-        return const Color(0xFFB86C08);
+        return const Color(0xFFFE9B0E);
       case 'HIPERTENSI':
-        return const Color(0xFFB8441E);
+        return const Color(0xFFEC6A2C);
       default:
-        return const Color(0xFFBF2649);
+        return const Color(0xFFEC2D30);
     }
   }
 
