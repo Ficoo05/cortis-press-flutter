@@ -69,6 +69,12 @@ class ScanResult {
   final int confidence;
   final double deltaEBefore;
   final double deltaEAfter;
+  final double exposureGain;
+  final int whiteLum;
+  final String qualityGateStatus; // READY | WARNING | BLOCKED
+  final String qualityGateLabel;
+  final String qualityGateMessage;
+  final List<String> qualityGateTips;
   final String lightingLabel;
   final List<String> warnings;
   final ChannelResult kanalA;
@@ -88,6 +94,12 @@ class ScanResult {
     required this.confidence,
     required this.deltaEBefore,
     required this.deltaEAfter,
+    required this.exposureGain,
+    required this.whiteLum,
+    required this.qualityGateStatus,
+    required this.qualityGateLabel,
+    required this.qualityGateMessage,
+    required this.qualityGateTips,
     required this.lightingLabel,
     required this.warnings,
     required this.kanalA,
@@ -407,18 +419,31 @@ class ColorAiService {
     required RoiSample kanalARoi,
     required RoiSample kanalBRoi,
     required CalibrationCurveSet curves,
+    bool lowLightBoost = true,
     int reactionMinute = 15,
   }) {
     final wPatch = measuredPatches['W']!;
-    final wLin = rgbToLin(wPatch.rgb);
+    final rawWhiteLum = (0.2126 * wPatch.rgb[0] + 0.7152 * wPatch.rgb[1] + 0.0722 * wPatch.rgb[2]).round();
+    final wLinRaw = rgbToLin(wPatch.rgb);
     final wTgt = rgbToLin(kReferencePatches.first.rgb);
-    final wbGain = List.generate(3, (c) => _clamp(wTgt[c] / math.max(0.08, wLin[c]), 0.45, 2.6));
+
+    // Adaptive Low-Light Rescue
+    double exposureGain = 1.0;
+    if (lowLightBoost && rawWhiteLum < 168 && rawWhiteLum > 22) {
+      final avgLin = (wLinRaw[0] + wLinRaw[1] + wLinRaw[2]) / 3.0;
+      final tgtLin = (wTgt[0] + wTgt[1] + wTgt[2]) / 3.0;
+      exposureGain = _clamp(tgtLin / math.max(0.05, avgLin), 1.0, 3.6);
+    }
+
+    List<double> boostLin(List<double> lin) => lin.map((v) => _clamp(v * exposureGain, 0, 1)).toList();
+    final wLin = boostLin(wLinRaw);
+    final wbGain = List.generate(3, (c) => _clamp(wTgt[c] / math.max(0.06, wLin[c]), 0.45, 3.2));
 
     // Ridge-regularized CCM Affine 3×4
-    const lambda = 0.006;
+    const lambda = 0.005;
     final xtx = List.generate(4, (_) => List.filled(4, 0.0));
     final rows = kReferencePatches.map((tp) {
-      final ml = rgbToLin(measuredPatches[tp.id]!.rgb);
+      final ml = boostLin(rgbToLin(measuredPatches[tp.id]!.rgb));
       return [ml[0], ml[1], ml[2], 1.0];
     }).toList();
 
@@ -435,9 +460,9 @@ class ColorAiService {
 
     var mode = 'white-balance';
     List<List<double>> matrix = [
-      [wbGain[0], 0, 0, 0],
-      [0, wbGain[1], 0, 0],
-      [0, 0, wbGain[2], 0],
+      [wbGain[0] * exposureGain, 0, 0, 0],
+      [0, wbGain[1] * exposureGain, 0, 0],
+      [0, 0, wbGain[2] * exposureGain, 0],
     ];
 
     final solved = <List<double>>[];
@@ -453,14 +478,16 @@ class ColorAiService {
         xty[i] = s + lambda * prior[i];
       }
       final w = _solve4x4(xtx, xty);
-      if (w == null || w.any((v) => !v.isFinite || v.abs() > 4.0)) {
+      if (w == null || w.any((v) => !v.isFinite || v.abs() > 4.5)) {
         ok = false;
         break;
       }
       solved.add(w);
     }
     if (ok) {
-      matrix = solved;
+      matrix = solved
+          .map((row) => [row[0] * exposureGain, row[1] * exposureGain, row[2] * exposureGain, row[3]])
+          .toList();
       mode = 'ccm-3x4';
     }
 
@@ -589,6 +616,31 @@ class ColorAiService {
         'Kanal A (${chA.hex}) terbaca ${chA.value} (${chA.level}); Kanal B (${chB.hex}) terbaca ${chB.value} mM (${chB.level}). '
         'Klasifikasi: $riskTitle.';
 
+    // Quality Gate (cegah tebakan salah di cahaya gelap)
+    final maxGlare = math.max(chA.glarePct, chB.glarePct);
+    var gateStatus = 'READY';
+    var gateLabel = 'Kualitas Optimal';
+    var gateMsg = 'Pencahayaan seimbang dan kartu warna 2×3 terkalibrasi akurat.';
+    final gateTips = <String>[];
+
+    if (rawWhiteLum < 68 || (dEAfter > 10 && rawWhiteLum < 100)) {
+      gateStatus = 'BLOCKED';
+      gateLabel = 'Cahaya Terlalu Gelap — Ulangi Foto';
+      gateMsg = 'Luminansi kartu putih hanya $rawWhiteLum/255 (ΔE₀₀ = $dEAfter). Hasil disembunyikan sementara agar tidak salah baca.';
+      gateTips.addAll([
+        'Pindah ke dekat jendela atau area terang merata.',
+        'Aktifkan tombol senter HP dengan sudut miring 10–15°.',
+        'Pastikan kotak Kartu 2×3 tepat di atas kartu referensi.',
+      ]);
+    } else if (dEAfter > 6.5 || maxGlare > 16 || rawWhiteLum < 110) {
+      gateStatus = 'WARNING';
+      gateLabel = 'Perlu Perhatian Pencahayaan';
+      gateMsg = 'Hasil tetap ditampilkan, namun akurasi dapat ditingkatkan.';
+      if (rawWhiteLum < 110) gateTips.add('Cahaya agak redup ($rawWhiteLum/255) — Low-Light Boost ×${exposureGain.toStringAsFixed(1)} aktif.');
+      if (maxGlare > 16) gateTips.add('Silau film L5 (${maxGlare.toStringAsFixed(0)}%) — miringkan HP 10–15°.');
+      if (dEAfter > 6.5) gateTips.add('Kartu warna kurang pas (ΔE₀₀ = $dEAfter).');
+    }
+
     return ScanResult(
       id: 'CP-${DateTime.now().millisecondsSinceEpoch}',
       timestamp: DateTime.now(),
@@ -598,6 +650,12 @@ class ColorAiService {
       confidence: conf,
       deltaEBefore: dEBefore,
       deltaEAfter: dEAfter,
+      exposureGain: double.parse(exposureGain.toStringAsFixed(2)),
+      whiteLum: rawWhiteLum,
+      qualityGateStatus: gateStatus,
+      qualityGateLabel: gateLabel,
+      qualityGateMessage: gateMsg,
+      qualityGateTips: gateTips,
       lightingLabel: lightingLabel,
       warnings: warnings,
       kanalA: chA,

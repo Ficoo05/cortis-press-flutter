@@ -66,6 +66,38 @@ class _ResultScreenState extends State<ResultScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          // Quality Gate: Blokir hasil bila cahaya terlalu gelap!
+          if (r.qualityGateStatus == 'BLOCKED') ...[
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFEAEA),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: const Color(0xFFD70015).withValues(alpha: 0.3)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('⚠ ${r.qualityGateLabel}',
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFFD70015))),
+                  const SizedBox(height: 8),
+                  Text(r.qualityGateMessage, style: const TextStyle(fontSize: 13.5, color: Color(0xFF5C1018))),
+                  const SizedBox(height: 10),
+                  ...r.qualityGateTips.map((t) => Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text('• $t', style: const TextStyle(fontSize: 12.5, color: Color(0xFF5C1018))),
+                      )),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.camera_alt_rounded),
+              label: const Text('Ulangi Foto'),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            ),
+          ] else ...[
           // 1. Kartu Risiko Utama (Mudah Dipahami)
           Container(
             padding: const EdgeInsets.all(20),
@@ -200,6 +232,7 @@ class _ResultScreenState extends State<ResultScreen> {
             style: TextStyle(fontSize: 11.5, color: Color(0xFF5D706E)),
           ),
           const SizedBox(height: 20),
+          ],
         ],
       ),
     );

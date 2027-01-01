@@ -115,6 +115,14 @@ class _LabInfoScreenState extends State<LabInfoScreen> with SingleTickerProvider
         const SizedBox(height: 16),
         const Text('Arsitektur 5 Lapis Patch (25 × 25 mm)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: AspectRatio(
+            aspectRatio: 4 / 3,
+            child: Image.asset('assets/images/layers-exploded.jpg', fit: BoxFit.cover),
+          ),
+        ),
+        const SizedBox(height: 10),
         ...PkmData.fiveLayers.map(
           (l) => Padding(
             padding: const EdgeInsets.only(bottom: 8),

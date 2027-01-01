@@ -3,9 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/color_ai_service.dart';
 import '../services/supabase_service.dart';
+import '../theme/jkn_theme.dart';
 import 'result_screen.dart';
 
-/// Pemindai Kamera dengan Penguncian Exposure/Fokus + Guide Frame Y-Channel & Kartu 2×3
+/// Layout Kamera gaya Apple iOS:
+/// Viewfinder gelap penuh, pill status di atas, tombol Senter & Galeri,
+/// dan tombol Shutter bulat besar di bagian bawah.
 class ScanScreen extends StatefulWidget {
   final ValueChanged<ScanResult> onScanCompleted;
   const ScanScreen({super.key, required this.onScanCompleted});
@@ -19,6 +22,7 @@ class _ScanScreenState extends State<ScanScreen> {
   bool _camReady = false;
   bool _camError = false;
   bool _aeLocked = false;
+  bool _torchOn = false;
   bool _busy = false;
   int _reactionMinute = 15;
 
@@ -41,7 +45,7 @@ class _ScanScreenState extends State<ScanScreen> {
       );
       final ctrl = CameraController(back, ResolutionPreset.high, enableAudio: false);
       await ctrl.initialize();
-      await ctrl.setFlashMode(FlashMode.off); // Cegah silau film poliuretan L5
+      await ctrl.setFlashMode(FlashMode.off);
       if (!mounted) {
         await ctrl.dispose();
         return;
@@ -70,6 +74,16 @@ class _ScanScreenState extends State<ScanScreen> {
     } catch (_) {}
   }
 
+  Future<void> _toggleTorch() async {
+    final c = _controller;
+    if (c == null || !_camReady) return;
+    try {
+      final next = !_torchOn;
+      await c.setFlashMode(next ? FlashMode.torch : FlashMode.off);
+      setState(() => _torchOn = next);
+    } catch (_) {}
+  }
+
   Future<void> _captureAndAnalyze() async {
     final c = _controller;
     if (c == null || !_camReady || _busy) return;
@@ -82,9 +96,7 @@ class _ScanScreenState extends State<ScanScreen> {
         curves: AppSupabaseService.getActiveCurves(),
         reactionMinute: _reactionMinute,
       );
-      if (res != null && mounted) {
-        _openResult(res);
-      }
+      if (res != null && mounted) _openResult(res);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal memindai: $e')));
@@ -106,17 +118,54 @@ class _ScanScreenState extends State<ScanScreen> {
         curves: AppSupabaseService.getActiveCurves(),
         reactionMinute: _reactionMinute,
       );
-      if (res != null && mounted) {
-        _openResult(res);
-      }
+      if (res != null && mounted) _openResult(res);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  void _runDemo(String scenario) {
-    final res = ColorAiService.runDemoScenario(scenario, 'led_warm');
-    _openResult(res);
+  void _openDemoSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: JknColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Simulasi Demo Patch (Tanpa Alat Fisik)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ActionChip(label: const Text('Stabil'), onPressed: () { Navigator.pop(context); _openResult(ColorAiService.runDemoScenario('stabil', 'led_warm')); }),
+                  ActionChip(label: const Text('Burnout'), onPressed: () { Navigator.pop(context); _openResult(ColorAiService.runDemoScenario('burnout', 'led_warm')); }),
+                  ActionChip(label: const Text('Hipertensi'), onPressed: () { Navigator.pop(context); _openResult(ColorAiService.runDemoScenario('hipertensi', 'led_warm')); }),
+                  ActionChip(label: const Text('Risiko Ganda'), onPressed: () { Navigator.pop(context); _openResult(ColorAiService.runDemoScenario('ganda', 'led_warm')); }),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Text('Menit Reaksi:', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: JknColors.textMuted)),
+              const SizedBox(height: 6),
+              Row(
+                children: [5, 10, 15].map((m) => Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text('$m mnt'),
+                    selected: _reactionMinute == m,
+                    onSelected: (_) { setState(() => _reactionMinute = m); Navigator.pop(context); },
+                  ),
+                )).toList(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _openResult(ScanResult res) {
@@ -132,142 +181,175 @@ class _ScanScreenState extends State<ScanScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Column(
-        children: [
-          // Header simpel
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Row(
-              children: [
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+    return Scaffold(
+      backgroundColor: const Color(0xFF0A0A0D),
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Viewfinder Kamera Penuh
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(26),
+                  child: Stack(
+                    fit: StackFit.expand,
                     children: [
-                      Text('Pindai Patch & Kartu Warna', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-                      Text('Posisikan Kanal A, B, dan kartu 2×3 tepat di bingkai', style: TextStyle(fontSize: 12, color: Color(0xFF566B69))),
-                    ],
-                  ),
-                ),
-                IconButton.filledTonal(
-                  onPressed: _camReady ? _toggleExposureLock : null,
-                  icon: Icon(_aeLocked ? Icons.lock_rounded : Icons.lock_open_rounded),
-                  tooltip: 'Kunci Exposure & Fokus',
-                ),
-              ],
-            ),
-          ),
+                      if (_camReady && _controller != null)
+                        CameraPreview(_controller!)
+                      else
+                        Container(
+                          color: const Color(0xFF141418),
+                          alignment: Alignment.center,
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              _camError
+                                  ? 'Kamera tidak tersedia.\nGunakan tombol Galeri atau Demo di bawah.'
+                                  : 'Menyiapkan kamera...',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.white70, fontSize: 14),
+                            ),
+                          ),
+                        ),
+                      const CustomPaint(painter: _GuideFramePainter()),
 
-          // Viewfinder + Overlay Guide Frame
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (_camReady && _controller != null)
-                      CameraPreview(_controller!)
-                    else
-                      Container(
-                        color: const Color(0xFF132221),
-                        alignment: Alignment.center,
-                        child: Text(
-                          _camError
-                              ? 'Kamera tidak tersedia.\nGunakan tombol Galeri atau Demo di bawah.'
-                              : 'Menyiapkan kamera...',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: Colors.white70),
+                      // Floating Bar Atas Transparan (gaya iOS Camera)
+                      Positioned(
+                        top: 12,
+                        left: 12,
+                        right: 12,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.55),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                'Menit ke-$_reactionMinute • AE ${_aeLocked ? "Terkunci" : "Auto"}',
+                                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            Row(
+                              children: [
+                                _roundCamBtn(
+                                  _torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+                                  _torchOn ? const Color(0xFFFFD60A) : Colors.white,
+                                  _camReady ? _toggleTorch : null,
+                                ),
+                                const SizedBox(width: 8),
+                                _roundCamBtn(
+                                  _aeLocked ? Icons.lock_rounded : Icons.lock_open_rounded,
+                                  _aeLocked ? const Color(0xFF5EE68A) : Colors.white,
+                                  _camReady ? _toggleExposureLock : null,
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
-                    const CustomPaint(painter: _GuideFramePainter()),
-                    if (_busy)
-                      Container(
-                        color: Colors.black54,
-                        child: const Center(child: CircularProgressIndicator(color: Colors.white)),
+
+                      // Tip miring 10-15°
+                      Positioned(
+                        bottom: 12,
+                        left: 0,
+                        right: 0,
+                        child: Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.58),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: const Text(
+                              'Miringkan HP 10–15° agar film L5 tidak silau',
+                              style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w500),
+                            ),
+                          ),
+                        ),
                       ),
-                  ],
+
+                      if (_busy)
+                        Container(
+                          color: Colors.black54,
+                          child: const Center(child: CircularProgressIndicator(color: Colors.white)),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
 
-          // Kontrol bawah simpel
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    const Text('Menit reaksi:', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: const Text('5 mnt'),
-                      selected: _reactionMinute == 5,
-                      onSelected: (_) => setState(() => _reactionMinute = 5),
-                    ),
-                    const SizedBox(width: 6),
-                    ChoiceChip(
-                      label: const Text('10 mnt'),
-                      selected: _reactionMinute == 10,
-                      onSelected: (_) => setState(() => _reactionMinute = 10),
-                    ),
-                    const SizedBox(width: 6),
-                    ChoiceChip(
-                      label: const Text('15 mnt'),
-                      selected: _reactionMinute == 15,
-                      onSelected: (_) => setState(() => _reactionMinute = 15),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _pickGallery,
-                        icon: const Icon(Icons.photo_library_outlined),
-                        label: const Text('Galeri'),
-                        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            // Dock Shutter Bulat Besar ala iOS Camera
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 14, 24, 20),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _dockAction(Icons.photo_library_outlined, 'Galeri', _pickGallery),
+                  GestureDetector(
+                    onTap: _camReady && !_busy
+                        ? _captureAndAnalyze
+                        : () => _openResult(ColorAiService.runDemoScenario('ganda', 'led_warm')),
+                    child: Container(
+                      width: 72,
+                      height: 72,
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 3.5),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: FilledButton.icon(
-                        onPressed: _camReady && !_busy ? _captureAndAnalyze : () => _runDemo('ganda'),
-                        icon: Icon(_camReady ? Icons.camera_alt_rounded : Icons.auto_awesome_rounded),
-                        label: Text(_camReady ? 'Potret & Analisis' : 'Demo Analisis AI'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF1496C9),
-                          minimumSize: const Size.fromHeight(48),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _camReady ? Colors.white : JknColors.primary,
                         ),
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      const Text('Demo: ', style: TextStyle(fontSize: 11.5, color: Color(0xFF566B69))),
-                      ActionChip(label: const Text('Stabil'), onPressed: () => _runDemo('stabil')),
-                      const SizedBox(width: 6),
-                      ActionChip(label: const Text('Burnout'), onPressed: () => _runDemo('burnout')),
-                      const SizedBox(width: 6),
-                      ActionChip(label: const Text('Hipertensi'), onPressed: () => _runDemo('hipertensi')),
-                      const SizedBox(width: 6),
-                      ActionChip(label: const Text('Risiko Ganda'), onPressed: () => _runDemo('ganda')),
-                    ],
                   ),
-                ),
-              ],
+                  _dockAction(Icons.tune_rounded, 'Demo', _openDemoSheet),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _roundCamBtn(IconData icon, Color fg, VoidCallback? onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(99),
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: Colors.black.withValues(alpha: 0.52),
+        ),
+        child: Icon(icon, color: fg, size: 19),
+      ),
+    );
+  }
+
+  Widget _dockAction(IconData icon, String label, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: Colors.white, size: 24),
+            const SizedBox(height: 4),
+            Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600)),
+          ],
+        ),
       ),
     );
   }
@@ -282,46 +364,28 @@ class _GuideFramePainter extends CustomPainter {
     final h = size.height;
 
     final pA = Paint()
-      ..color = const Color(0xFFE34B93)
+      ..color = const Color(0xFFFF6EA8)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.6;
     final pB = Paint()
-      ..color = const Color(0xFF3B9AE1)
+      ..color = const Color(0xFF64D2FF)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.6;
     final pCard = Paint()
-      ..color = const Color(0xFF00E5A8)
+      ..color = const Color(0xFF5EE68A)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.2;
 
-    // Lingkaran Kanal A & Kanal B (cocok dengan koordinat sampleRegion)
     canvas.drawOval(Rect.fromCenter(center: Offset(w * 0.24, h * 0.42), width: w * 0.14, height: h * 0.10), pA);
     canvas.drawOval(Rect.fromCenter(center: Offset(w * 0.42, h * 0.42), width: w * 0.14, height: h * 0.10), pB);
 
-    // Kotak Kartu Referensi Warna 2×3
     final cardRect = Rect.fromLTWH(w * 0.56, h * 0.34, w * 0.375, h * 0.24);
-    canvas.drawRRect(RRect.fromRectAndRadius(cardRect, const Radius.circular(8)), pCard);
+    canvas.drawRRect(RRect.fromRectAndRadius(cardRect, const Radius.circular(10)), pCard);
     for (var i = 1; i < 3; i++) {
       final dx = cardRect.left + cardRect.width * i / 3;
       canvas.drawLine(Offset(dx, cardRect.top), Offset(dx, cardRect.bottom), pCard..strokeWidth = 1.1);
     }
-    canvas.drawLine(
-      Offset(cardRect.left, cardRect.center.dy),
-      Offset(cardRect.right, cardRect.center.dy),
-      pCard..strokeWidth = 1.1,
-    );
-
-    void drawLabel(String text, Offset pos, Color color) {
-      final tp = TextPainter(
-        text: TextSpan(text: text, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700)),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      tp.paint(canvas, pos);
-    }
-
-    drawLabel('Kanal A', Offset(w * 0.17, h * 0.34), const Color(0xFFFF8BC0));
-    drawLabel('Kanal B', Offset(w * 0.35, h * 0.34), const Color(0xFF8CD0FF));
-    drawLabel('Kartu Warna 2×3', Offset(w * 0.56, h * 0.305), const Color(0xFF5CFFD1));
+    canvas.drawLine(Offset(cardRect.left, cardRect.center.dy), Offset(cardRect.right, cardRect.center.dy), pCard..strokeWidth = 1.1);
   }
 
   @override
