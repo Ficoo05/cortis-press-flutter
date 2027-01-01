@@ -1,0 +1,65 @@
+name: Build Android APK (Gratis)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "lib/**"
+      - "pubspec.yaml"
+      - ".github/workflows/build_android_apk.yml"
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Buat platform Android & iOS
+        run: flutter create --platforms=android,ios --project-name cortis_press .
+
+      - name: Tambahkan izin Kamera di AndroidManifest
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          txt = p.read_text(encoding="utf-8")
+          perms = (
+              '    <uses-permission android:name="android.permission.CAMERA"/>\n'
+              '    <uses-permission android:name="android.permission.INTERNET"/>\n'
+          )
+          if "android.permission.CAMERA" not in txt:
+              txt = txt.replace("<application", perms + "<application", 1)
+              p.write_text(txt, encoding="utf-8")
+          PY
+
+      - name: Ambil dependensi
+        run: flutter pub get
+
+      - name: Cek kode Dart (analyze)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Build APK Release (opsional Supabase via Secrets)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          flutter build apk --release \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CORTIS-PRESS-Android-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
