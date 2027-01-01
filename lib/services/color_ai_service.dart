@@ -1,0 +1,725 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'package:image/image.dart' as img;
+import '../models/pkm_data.dart';
+
+class LabColor {
+  final double l;
+  final double a;
+  final double b;
+  const LabColor(this.l, this.a, this.b);
+}
+
+class HsvColor {
+  final double h;
+  final double s;
+  final double v;
+  const HsvColor(this.h, this.s, this.v);
+}
+
+class RoiSample {
+  final List<int> rgb;
+  final double glarePct;
+  final double homogeneity;
+  const RoiSample({required this.rgb, required this.glarePct, required this.homogeneity});
+}
+
+class ChannelResult {
+  final String key;
+  final String label;
+  final String unit;
+  final List<int> rawRgb;
+  final List<int> rgb;
+  final String hex;
+  final HsvColor hsv;
+  final LabColor lab;
+  final double value;
+  final String level; // Rendah | Sedang | Tinggi
+  final bool isHighMatrix;
+  final String nearestLabel;
+  final double curveDeltaE;
+  final double glarePct;
+  final String interpretation;
+
+  const ChannelResult({
+    required this.key,
+    required this.label,
+    required this.unit,
+    required this.rawRgb,
+    required this.rgb,
+    required this.hex,
+    required this.hsv,
+    required this.lab,
+    required this.value,
+    required this.level,
+    required this.isHighMatrix,
+    required this.nearestLabel,
+    required this.curveDeltaE,
+    required this.glarePct,
+    required this.interpretation,
+  });
+}
+
+class ScanResult {
+  final String id;
+  final DateTime timestamp;
+  final int reactionMinute;
+  final bool isLabCalibrated;
+  final String calibrationMode;
+  final int confidence;
+  final double deltaEBefore;
+  final double deltaEAfter;
+  final String lightingLabel;
+  final List<String> warnings;
+  final ChannelResult kanalA;
+  final ChannelResult kanalB;
+  final String riskCode; // STABIL | BURNOUT | HIPERTENSI | GANDA
+  final String riskTitle;
+  final String riskSummary;
+  final List<String> recommendations;
+  final String aiSummary;
+
+  const ScanResult({
+    required this.id,
+    required this.timestamp,
+    required this.reactionMinute,
+    required this.isLabCalibrated,
+    required this.calibrationMode,
+    required this.confidence,
+    required this.deltaEBefore,
+    required this.deltaEAfter,
+    required this.lightingLabel,
+    required this.warnings,
+    required this.kanalA,
+    required this.kanalB,
+    required this.riskCode,
+    required this.riskTitle,
+    required this.riskSummary,
+    required this.recommendations,
+    required this.aiSummary,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'timestamp': timestamp.toIso8601String(),
+        'reaction_minute': reactionMinute,
+        'is_lab_calibrated': isLabCalibrated,
+        'calibration_mode': calibrationMode,
+        'confidence': confidence,
+        'delta_e_before': deltaEBefore,
+        'delta_e_after': deltaEAfter,
+        'lighting_label': lightingLabel,
+        'kanal_a_value': kanalA.value,
+        'kanal_a_level': kanalA.level,
+        'kanal_a_hex': kanalA.hex,
+        'kanal_a_rgb': kanalA.rgb,
+        'kanal_a_hsv': [kanalA.hsv.h, kanalA.hsv.s, kanalA.hsv.v],
+        'kanal_a_lab': [kanalA.lab.l, kanalA.lab.a, kanalA.lab.b],
+        'kanal_a_delta_e': kanalA.curveDeltaE,
+        'kanal_b_value': kanalB.value,
+        'kanal_b_level': kanalB.level,
+        'kanal_b_hex': kanalB.hex,
+        'kanal_b_rgb': kanalB.rgb,
+        'kanal_b_hsv': [kanalB.hsv.h, kanalB.hsv.s, kanalB.hsv.v],
+        'kanal_b_lab': [kanalB.lab.l, kanalB.lab.a, kanalB.lab.b],
+        'kanal_b_delta_e': kanalB.curveDeltaE,
+        'risk_code': riskCode,
+        'risk_title': riskTitle,
+        'ai_summary': aiSummary,
+      };
+}
+
+/// Mesin AI Kolorimetri CORTIS-PRESS (CIELAB + CIEDE2000 + CCM Affine 3×4)
+class ColorAiService {
+  static double _clamp(double v, [double lo = 0, double hi = 1]) =>
+      v < lo ? lo : (v > hi ? hi : v);
+
+  static int _clampByte(num v) => _clamp(v.toDouble(), 0, 255).round();
+
+  static String rgbToHex(List<int> rgb) =>
+      '#${rgb.map((c) => _clampByte(c).toRadixString(16).padLeft(2, '0')).join().toUpperCase()}';
+
+  static double _srgbToLin(int c255) {
+    final c = _clamp(c255 / 255.0);
+    return c <= 0.04045 ? c / 12.92 : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
+  }
+
+  static int _linToSrgb(double lin) {
+    final c = _clamp(lin);
+    final s = c <= 0.0031308 ? 12.92 * c : 1.055 * math.pow(c, 1 / 2.4).toDouble() - 0.055;
+    return _clampByte(s * 255.0);
+  }
+
+  static List<double> rgbToLin(List<int> rgb) =>
+      [_srgbToLin(rgb[0]), _srgbToLin(rgb[1]), _srgbToLin(rgb[2])];
+
+  static HsvColor rgbToHsv(List<int> rgb) {
+    final r = _clamp(rgb[0] / 255.0);
+    final g = _clamp(rgb[1] / 255.0);
+    final b = _clamp(rgb[2] / 255.0);
+    final mx = math.max(r, math.max(g, b));
+    final mn = math.min(r, math.min(g, b));
+    final d = mx - mn;
+    double h = 0;
+    if (d != 0) {
+      if (mx == r) {
+        h = ((g - b) / d) % 6;
+      } else if (mx == g) {
+        h = (b - r) / d + 2;
+      } else {
+        h = (r - g) / d + 4;
+      }
+      h *= 60;
+      if (h < 0) h += 360;
+    }
+    return HsvColor(
+      double.parse(h.toStringAsFixed(1)),
+      double.parse((mx == 0 ? 0 : (d / mx) * 100).toStringAsFixed(1)),
+      double.parse((mx * 100).toStringAsFixed(1)),
+    );
+  }
+
+  static LabColor rgbToLab(List<int> rgb) {
+    final lin = rgbToLin(rgb);
+    final x = lin[0] * 0.4124564 + lin[1] * 0.3575761 + lin[2] * 0.1804375;
+    final y = lin[0] * 0.2126729 + lin[1] * 0.7151522 + lin[2] * 0.0721750;
+    final z = lin[0] * 0.0193339 + lin[1] * 0.1191920 + lin[2] * 0.9503041;
+    double f(double t) => t > 0.008856 ? math.pow(t, 1 / 3).toDouble() : 7.787 * t + 16 / 116;
+    final fx = f(x / 0.95047);
+    final fy = f(y / 1.00000);
+    final fz = f(z / 1.08883);
+    return LabColor(
+      double.parse((116 * fy - 16).toStringAsFixed(2)),
+      double.parse((500 * (fx - fy)).toStringAsFixed(2)),
+      double.parse((200 * (fy - fz)).toStringAsFixed(2)),
+    );
+  }
+
+  /// CIEDE2000 (ΔE00) — Sharma et al. (2005)
+  static double deltaE2000(LabColor c1, LabColor c2) {
+    const rad = math.pi / 180.0;
+    const deg = 180.0 / math.pi;
+
+    final c1c = math.sqrt(c1.a * c1.a + c1.b * c1.b);
+    final c2c = math.sqrt(c2.a * c2.a + c2.b * c2.b);
+    final cBar7 = math.pow((c1c + c2c) / 2, 7).toDouble();
+    final g = 0.5 * (1 - math.sqrt(cBar7 / (cBar7 + math.pow(25, 7))));
+
+    final a1p = (1 + g) * c1.a;
+    final a2p = (1 + g) * c2.a;
+    final c1p = math.sqrt(a1p * a1p + c1.b * c1.b);
+    final c2p = math.sqrt(a2p * a2p + c2.b * c2.b);
+
+    double hp(double a, double b) {
+      if (a == 0 && b == 0) return 0;
+      final h = math.atan2(b, a) * deg;
+      return h >= 0 ? h : h + 360;
+    }
+
+    final h1p = hp(a1p, c1.b);
+    final h2p = hp(a2p, c2.b);
+
+    final dLp = c2.l - c1.l;
+    final dCp = c2p - c1p;
+
+    double dhp = 0;
+    if (c1p * c2p != 0) {
+      final diff = h2p - h1p;
+      if (diff.abs() <= 180) {
+        dhp = diff;
+      } else if (diff > 180) {
+        dhp = diff - 360;
+      } else {
+        dhp = diff + 360;
+      }
+    }
+    final dHp = 2 * math.sqrt(c1p * c2p) * math.sin((dhp / 2) * rad);
+
+    final lBarp = (c1.l + c2.l) / 2;
+    final cBarp = (c1p + c2p) / 2;
+    double hBarp = h1p + h2p;
+    if (c1p * c2p != 0) {
+      if ((h1p - h2p).abs() <= 180) {
+        hBarp = (h1p + h2p) / 2;
+      } else if (h1p + h2p < 360) {
+        hBarp = (h1p + h2p + 360) / 2;
+      } else {
+        hBarp = (h1p + h2p - 360) / 2;
+      }
+    }
+
+    final t = 1 -
+        0.17 * math.cos((hBarp - 30) * rad) +
+        0.24 * math.cos(2 * hBarp * rad) +
+        0.32 * math.cos((3 * hBarp + 6) * rad) -
+        0.20 * math.cos((4 * hBarp - 63) * rad);
+    final dTheta = 30 * math.exp(-math.pow((hBarp - 275) / 25, 2));
+    final cBarp7 = math.pow(cBarp, 7).toDouble();
+    final rc = 2 * math.sqrt(cBarp7 / (cBarp7 + math.pow(25, 7)));
+    final sl = 1 + (0.015 * math.pow(lBarp - 50, 2)) / math.sqrt(20 + math.pow(lBarp - 50, 2));
+    final sc = 1 + 0.045 * cBarp;
+    final sh = 1 + 0.015 * cBarp * t;
+    final rt = -math.sin(2 * dTheta * rad) * rc;
+
+    final tL = dLp / sl;
+    final tC = dCp / sc;
+    final tH = dHp / sh;
+    return math.sqrt(tL * tL + tC * tC + tH * tH + rt * tC * tH);
+  }
+
+  /// Sampling piksel robust (trimmed mean buang 15% paling gelap & paling terang)
+  static RoiSample sampleRegion(
+    img.Image image, {
+    required double nx, // koordinat ternormalisasi 0..1
+    required double ny,
+    required double nw,
+    required double nh,
+    bool circle = true,
+  }) {
+    final cx = (nx * image.width).round();
+    final cy = (ny * image.height).round();
+    final rx = math.max(2, (nw * image.width / 2).round());
+    final ry = math.max(2, (nh * image.height / 2).round());
+
+    final samples = <List<double>>[];
+    var glare = 0;
+
+    for (var y = math.max(0, cy - ry); y <= math.min(image.height - 1, cy + ry); y++) {
+      for (var x = math.max(0, cx - rx); x <= math.min(image.width - 1, cx + rx); x++) {
+        if (circle) {
+          final dx = (x - cx) / rx;
+          final dy = (y - cy) / ry;
+          if (dx * dx + dy * dy > 1.0) continue;
+        }
+        final p = image.getPixel(x, y);
+        final r = p.r.toDouble();
+        final g = p.g.toDouble();
+        final b = p.b.toDouble();
+        if (r > 246 && g > 246 && b > 246) glare++;
+        final lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        samples.add([r, g, b, lum]);
+      }
+    }
+
+    if (samples.isEmpty) {
+      return const RoiSample(rgb: [128, 128, 128], glarePct: 0, homogeneity: 0);
+    }
+
+    samples.sort((a, b) => a[3].compareTo(b[3]));
+    final trim = (samples.length * 0.15).floor();
+    final kept = samples.length > 10 ? samples.sublist(trim, samples.length - trim) : samples;
+
+    double sr = 0, sg = 0, sb = 0;
+    for (final s in kept) {
+      sr += s[0];
+      sg += s[1];
+      sb += s[2];
+    }
+    final mr = sr / kept.length;
+    final mg = sg / kept.length;
+    final mb = sb / kept.length;
+
+    double variance = 0;
+    for (final s in kept) {
+      final dr = s[0] - mr;
+      final dg = s[1] - mg;
+      final db = s[2] - mb;
+      variance += dr * dr + dg * dg + db * db;
+    }
+    final std = math.sqrt(variance / kept.length / 3);
+
+    return RoiSample(
+      rgb: [_clampByte(mr), _clampByte(mg), _clampByte(mb)],
+      glarePct: glare / samples.length * 100.0,
+      homogeneity: _clamp(100 - std * 2.2, 0, 100),
+    );
+  }
+
+  /// Analisis langsung dari bytes foto kamera/galeri sesuai posisi guide frame
+  static ScanResult? analyzeImageBytes(
+    Uint8List bytes, {
+    required CalibrationCurveSet curves,
+    int reactionMinute = 15,
+  }) {
+    final decoded = img.decodeImage(bytes);
+    if (decoded == null) return null;
+    final resized = decoded.width > 1024 ? img.copyResize(decoded, width: 1024) : decoded;
+
+    // Posisi guide frame proporsional (cocok dengan overlay kamera di ScanScreen)
+    final kanalARoi = sampleRegion(resized, nx: 0.24, ny: 0.42, nw: 0.12, nh: 0.10, circle: true);
+    final kanalBRoi = sampleRegion(resized, nx: 0.42, ny: 0.42, nw: 0.12, nh: 0.10, circle: true);
+
+    // 6-Patch Kartu Referensi Warna 2×3 di sisi kanan frame
+    const cardLeft = 0.56;
+    const cardTop = 0.34;
+    const cellW = 0.125;
+    const cellH = 0.12;
+    final measured = <String, RoiSample>{};
+    for (final p in kReferencePatches) {
+      measured[p.id] = sampleRegion(
+        resized,
+        nx: cardLeft + (p.col + 0.5) * cellW,
+        ny: cardTop + (p.row + 0.5) * cellH,
+        nw: cellW * 0.55,
+        nh: cellH * 0.55,
+        circle: false,
+      );
+    }
+
+    return analyzeSamples(
+      measuredPatches: measured,
+      kanalARoi: kanalARoi,
+      kanalBRoi: kanalBRoi,
+      curves: curves,
+      reactionMinute: reactionMinute,
+    );
+  }
+
+  static List<double>? _solve4x4(List<List<double>> a, List<double> b) {
+    final m = List.generate(4, (i) => [...a[i], b[i]]);
+    for (var i = 0; i < 4; i++) {
+      var pivot = i;
+      for (var r = i + 1; r < 4; r++) {
+        if (m[r][i].abs() > m[pivot][i].abs()) pivot = r;
+      }
+      if (m[pivot][i].abs() < 1e-10) return null;
+      final tmp = m[i];
+      m[i] = m[pivot];
+      m[pivot] = tmp;
+
+      final div = m[i][i];
+      for (var c = i; c <= 4; c++) {
+        m[i][c] /= div;
+      }
+      for (var r = 0; r < 4; r++) {
+        if (r == i) continue;
+        final factor = m[r][i];
+        for (var c = i; c <= 4; c++) {
+          m[r][c] -= factor * m[i][c];
+        }
+      }
+    }
+    return m.map((row) => row[4]).toList();
+  }
+
+  static ScanResult analyzeSamples({
+    required Map<String, RoiSample> measuredPatches,
+    required RoiSample kanalARoi,
+    required RoiSample kanalBRoi,
+    required CalibrationCurveSet curves,
+    int reactionMinute = 15,
+  }) {
+    final wPatch = measuredPatches['W']!;
+    final wLin = rgbToLin(wPatch.rgb);
+    final wTgt = rgbToLin(kReferencePatches.first.rgb);
+    final wbGain = List.generate(3, (c) => _clamp(wTgt[c] / math.max(0.08, wLin[c]), 0.45, 2.6));
+
+    // Ridge-regularized CCM Affine 3×4
+    const lambda = 0.006;
+    final xtx = List.generate(4, (_) => List.filled(4, 0.0));
+    final rows = kReferencePatches.map((tp) {
+      final ml = rgbToLin(measuredPatches[tp.id]!.rgb);
+      return [ml[0], ml[1], ml[2], 1.0];
+    }).toList();
+
+    for (var i = 0; i < 4; i++) {
+      for (var j = 0; j < 4; j++) {
+        double s = 0;
+        for (final r in rows) {
+          s += r[i] * r[j];
+        }
+        xtx[i][j] = s;
+      }
+      xtx[i][i] += lambda;
+    }
+
+    var mode = 'white-balance';
+    List<List<double>> matrix = [
+      [wbGain[0], 0, 0, 0],
+      [0, wbGain[1], 0, 0],
+      [0, 0, wbGain[2], 0],
+    ];
+
+    final solved = <List<double>>[];
+    var ok = true;
+    for (var c = 0; c < 3; c++) {
+      final prior = [c == 0 ? wbGain[0] : 0.0, c == 1 ? wbGain[1] : 0.0, c == 2 ? wbGain[2] : 0.0, 0.0];
+      final xty = List.filled(4, 0.0);
+      for (var i = 0; i < 4; i++) {
+        double s = 0;
+        for (var k = 0; k < kReferencePatches.length; k++) {
+          s += rows[k][i] * rgbToLin(kReferencePatches[k].rgb)[c];
+        }
+        xty[i] = s + lambda * prior[i];
+      }
+      final w = _solve4x4(xtx, xty);
+      if (w == null || w.any((v) => !v.isFinite || v.abs() > 4.0)) {
+        ok = false;
+        break;
+      }
+      solved.add(w);
+    }
+    if (ok) {
+      matrix = solved;
+      mode = 'ccm-3x4';
+    }
+
+    List<int> applyColor(List<int> rgb) {
+      final lin = rgbToLin(rgb);
+      return matrix
+          .map((row) => _linToSrgb(row[0] * lin[0] + row[1] * lin[1] + row[2] * lin[2] + row[3]))
+          .toList();
+    }
+
+    double sumBefore = 0, sumAfter = 0;
+    for (final tp in kReferencePatches) {
+      final mr = measuredPatches[tp.id]!.rgb;
+      final cr = applyColor(mr);
+      final tLab = rgbToLab(tp.rgb);
+      sumBefore += deltaE2000(rgbToLab(mr), tLab);
+      sumAfter += deltaE2000(rgbToLab(cr), tLab);
+    }
+    final dEBefore = double.parse((sumBefore / kReferencePatches.length).toStringAsFixed(2));
+    final dEAfter = double.parse((sumAfter / kReferencePatches.length).toStringAsFixed(2));
+
+    // Diagnosis pencahayaan
+    final rbRatio = wPatch.rgb[0] / math.max(1, wPatch.rgb[2]);
+    final lum = 0.2126 * wPatch.rgb[0] + 0.7152 * wPatch.rgb[1] + 0.0722 * wPatch.rgb[2];
+    String lightingLabel = 'Cahaya Netral (Optimal)';
+    if (rbRatio > 1.18) {
+      lightingLabel = 'Bias LED Hangat / Kuning';
+    } else if (rbRatio < 0.84) {
+      lightingLabel = 'Bias Dingin / Kebiruan';
+    } else if (lum < 120) {
+      lightingLabel = 'Pencahayaan Redup';
+    } else if (lum > 248 || wPatch.glarePct > 18) {
+      lightingLabel = 'Silau / Terlalu Terang';
+    }
+
+    final chA = _evalChannel(
+      key: 'kanalA',
+      label: 'Kortisol (Burnout)',
+      unit: 'ng/mL (Indeks)',
+      rawRgb: kanalARoi.rgb,
+      calRgb: applyColor(kanalARoi.rgb),
+      points: curves.kanalA,
+      rendahMax: 35,
+      sedangMax: 65,
+      glarePct: kanalARoi.glarePct,
+    );
+
+    final chB = _evalChannel(
+      key: 'kanalB',
+      label: 'Na⁺/Cl⁻ & pH (Hipertensi)',
+      unit: 'mM NaCl',
+      rawRgb: kanalBRoi.rgb,
+      calRgb: applyColor(kanalBRoi.rgb),
+      points: curves.kanalB,
+      rendahMax: 60,
+      sedangMax: 85,
+      glarePct: kanalBRoi.glarePct,
+    );
+
+    // Klasifikasi Matriks Risiko Ganda 4 Kategori (Lampiran 5)
+    final aH = chA.isHighMatrix;
+    final bH = chB.isHighMatrix;
+    late String riskCode, riskTitle, riskSummary;
+    late List<String> recs;
+
+    if (!aH && !bH) {
+      riskCode = 'STABIL';
+      riskTitle = 'Kondisi Fisiologis Stabil';
+      riskSummary = 'Kanal A (kortisol) dan Kanal B (Na⁺/Cl⁻ & pH) berada pada rentang normal.';
+      recs = [
+        'Pertahankan istirahat cukup (7–8 jam) dan manajemen stres harian.',
+        'Jaga hidrasi air putih yang seimbang sepanjang hari.',
+        'Batasi konsumsi garam berlebih dan camilan gurih/berminyak.',
+      ];
+    } else if (aH && !bH) {
+      riskCode = 'BURNOUT';
+      riskTitle = 'Indikasi Burnout / Stres Akut';
+      riskSummary = 'Kanal A bergeser kuat ke magenta (kortisol tinggi), sedangkan Kanal B normal.';
+      recs = [
+        'Disarankan istirahat cukup, jeda pemulihan, dan manajemen stres.',
+        'Kurangi konsumsi kafein sementara waktu.',
+        'Isi kuesioner PSS-10 pada tab Info & Lab sebagai pembanding tren.',
+      ];
+    } else if (!aH && bH) {
+      riskCode = 'HIPERTENSI';
+      riskTitle = 'Waspada Retensi Natrium / Risiko Hipertensi';
+      riskSummary = 'Kanal B bergeser ke merah bata/ungu (elektrolit tinggi), sedangkan Kanal A normal.';
+      recs = [
+        'Kurangi konsumsi garam harian dan makanan tinggi natrium.',
+        'Lakukan pemeriksaan tekanan darah dengan tensimeter digital standar.',
+        'Tingkatkan asupan air putih untuk keseimbangan elektrolit.',
+      ];
+    } else {
+      riskCode = 'GANDA';
+      riskTitle = 'Zona Risiko Ganda (Stress-Induced Hypertension)';
+      riskSummary = 'Kedua kanal tinggi simultan: indikasi burnout disertai beban Na⁺/Cl⁻ & pH tinggi.';
+      recs = [
+        'Prioritaskan istirahat segera, hidrasi cukup, serta kurangi garam & kafein.',
+        'Cek tekanan darah menggunakan tensimeter digital terkalibrasi.',
+        'Disarankan rujukan pemeriksaan tekanan darah / konseling ke fasilitas kesehatan.',
+      ];
+    }
+
+    final warnings = <String>[];
+    if (dEAfter > 5.5) {
+      warnings.add('Error kalibrasi kartu warna cukup tinggi (ΔE₀₀ = $dEAfter). Pastikan posisi kotak pas.');
+    }
+    if (chA.curveDeltaE > 14 || chB.curveDeltaE > 14) {
+      warnings.add('Salah satu warna jauh dari lintasan reaksi kimia. Periksa pencahayaan & area ROI.');
+    }
+    if (chA.glarePct > 12 || chB.glarePct > 12) {
+      warnings.add('Terdeteksi pantulan silau pada film poliuretan L5. Miringkan HP sedikit.');
+    }
+    if (!curves.isLabCalibrated) {
+      warnings.add('Menggunakan kurva baseline teoretis pra-lab ISO 3160-2.');
+    }
+
+    final calScore = _clamp(100 - math.max(0, dEAfter - 1) * 7, 25, 100);
+    final fitScore = (_clamp(100 - math.max(0, chA.curveDeltaE - 1.5) * 4.2) +
+            _clamp(100 - math.max(0, chB.curveDeltaE - 1.5) * 4.2)) /
+        2;
+    final conf = _clamp(calScore * 0.5 + fitScore * 0.5 - math.max(chA.glarePct, chB.glarePct), 15, 99).round();
+
+    final summary =
+        'Koreksi $mode mendeteksi "$lightingLabel" dan menurunkan error warna ΔE₀₀ dari $dEBefore menjadi $dEAfter. '
+        'Kanal A (${chA.hex}) terbaca ${chA.value} (${chA.level}); Kanal B (${chB.hex}) terbaca ${chB.value} mM (${chB.level}). '
+        'Klasifikasi: $riskTitle.';
+
+    return ScanResult(
+      id: 'CP-${DateTime.now().millisecondsSinceEpoch}',
+      timestamp: DateTime.now(),
+      reactionMinute: reactionMinute,
+      isLabCalibrated: curves.isLabCalibrated,
+      calibrationMode: mode,
+      confidence: conf,
+      deltaEBefore: dEBefore,
+      deltaEAfter: dEAfter,
+      lightingLabel: lightingLabel,
+      warnings: warnings,
+      kanalA: chA,
+      kanalB: chB,
+      riskCode: riskCode,
+      riskTitle: riskTitle,
+      riskSummary: riskSummary,
+      recommendations: recs,
+      aiSummary: summary,
+    );
+  }
+
+  static ChannelResult _evalChannel({
+    required String key,
+    required String label,
+    required String unit,
+    required List<int> rawRgb,
+    required List<int> calRgb,
+    required List<CalibrationPoint> points,
+    required double rendahMax,
+    required double sedangMax,
+    required double glarePct,
+  }) {
+    final lab = rgbToLab(calRgb);
+    final hsv = rgbToHsv(calRgb);
+    final sorted = [...points]..sort((a, b) => a.conc.compareTo(b.conc));
+
+    CalibrationPoint nearest = sorted.first;
+    double bestDE = double.infinity;
+    double bestConc = sorted.first.conc;
+
+    for (final pt in sorted) {
+      final d = deltaE2000(lab, rgbToLab(pt.rgb));
+      if (d < bestDE) {
+        bestDE = d;
+        nearest = pt;
+        bestConc = pt.conc;
+      }
+    }
+
+    for (var i = 0; i < sorted.length - 1; i++) {
+      final p1 = sorted[i];
+      final p2 = sorted[i + 1];
+      final l1 = rgbToLab(p1.rgb);
+      final l2 = rgbToLab(p2.rgb);
+      final vx = l2.l - l1.l, vy = l2.a - l1.a, vz = l2.b - l1.b;
+      final lenSq = vx * vx + vy * vy + vz * vz;
+      if (lenSq < 1e-6) continue;
+      final t = _clamp(((lab.l - l1.l) * vx + (lab.a - l1.a) * vy + (lab.b - l1.b) * vz) / lenSq);
+      final proj = LabColor(l1.l + t * vx, l1.a + t * vy, l1.b + t * vz);
+      final d = deltaE2000(lab, proj);
+      if (d < bestDE) {
+        bestDE = d;
+        bestConc = p1.conc + t * (p2.conc - p1.conc);
+      }
+    }
+
+    final val = double.parse(bestConc.toStringAsFixed(1));
+    final level = val > sedangMax ? 'Tinggi' : (val > rendahMax ? 'Sedang' : 'Rendah');
+    final interp = key == 'kanalA'
+        ? (level == 'Tinggi'
+            ? 'Pergeseran kuat ke magenta (formazan): indikasi kortisol tinggi.'
+            : level == 'Sedang'
+                ? 'Transisi kuning–jingga menuju merah muda: stres sedang.'
+                : 'Mendekati kuning pucat baseline BT–TMAH: normal.')
+        : (level == 'Tinggi'
+            ? 'Pergeseran menuju merah bata/ungu: indikasi Na⁺/Cl⁻ tinggi.'
+            : level == 'Sedang'
+                ? 'Zona peralihan kuning-oranye: pantau asupan garam.'
+                : 'Rentang biru/hijau-kebiruan: elektrolit terkendali.');
+
+    return ChannelResult(
+      key: key,
+      label: label,
+      unit: unit,
+      rawRgb: rawRgb,
+      rgb: calRgb,
+      hex: rgbToHex(calRgb),
+      hsv: hsv,
+      lab: lab,
+      value: val,
+      level: level,
+      isHighMatrix: val > sedangMax,
+      nearestLabel: nearest.label,
+      curveDeltaE: double.parse(bestDE.toStringAsFixed(2)),
+      glarePct: glarePct,
+      interpretation: interp,
+    );
+  }
+
+  /// Simulasi cepat untuk demo / uji tanpa patch fisik
+  static ScanResult runDemoScenario(String scenarioId, String lightingId) {
+    final baseMap = {
+      'stabil': ([236, 212, 138], [56, 152, 158]),
+      'burnout': ([198, 56, 128], [68, 156, 138]),
+      'hipertensi': ([234, 204, 134], [176, 62, 68]),
+      'ganda': ([174, 34, 112], [130, 48, 122]),
+    };
+    final gains = {
+      'd65': ([1.0, 1.0, 1.0], [0, 0, 0]),
+      'led_warm': ([1.18, 1.02, 0.72], [10, 4, -6]),
+      'fluorescent': ([0.88, 1.12, 0.96], [-4, 8, 2]),
+      'sun_cool': ([0.80, 0.94, 1.22], [-8, -2, 12]),
+    };
+
+    final pair = baseMap[scenarioId] ?? baseMap['ganda']!;
+    final light = gains[lightingId] ?? gains['led_warm']!;
+    List<int> tint(List<int> rgb) => List.generate(
+          3,
+          (i) => _clampByte(rgb[i] * light.$1[i] + light.$2[i]),
+        );
+
+    final measured = {
+      for (final p in kReferencePatches)
+        p.id: RoiSample(rgb: tint(p.rgb), glarePct: 1.5, homogeneity: 95),
+    };
+    return analyzeSamples(
+      measuredPatches: measured,
+      kanalARoi: RoiSample(rgb: tint(pair.$1), glarePct: 2.0, homogeneity: 92),
+      kanalBRoi: RoiSample(rgb: tint(pair.$2), glarePct: 2.0, homogeneity: 92),
+      curves: CalibrationCurveSet.baseline,
+      reactionMinute: 15,
+    );
+  }
+}
