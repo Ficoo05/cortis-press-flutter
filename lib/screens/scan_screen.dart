@@ -104,6 +104,7 @@ class _ScanScreenState extends State<ScanScreen> {
       final res = ColorAiService.analyzeLiveCameraFrame(
         frame,
         curves: AppSupabaseService.getActiveCurves(),
+        sensorOrientation: c.description.sensorOrientation,
         reactionMinute: _reactionMinute,
         stopFlowOk: _stopFlowOk,
         scanHour: now.hour,

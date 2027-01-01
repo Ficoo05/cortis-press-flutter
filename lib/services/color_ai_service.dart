@@ -479,6 +479,7 @@ class ColorAiService {
   static ScanResult? analyzeLiveCameraFrame(
     dynamic cameraImage, {
     required CalibrationCurveSet curves,
+    int sensorOrientation = 90,
     int reactionMinute = 15,
     bool stopFlowOk = true,
     int? scanHour,
@@ -539,9 +540,19 @@ class ColorAiService {
           for (var ix = -steps ~/ 2; ix <= steps ~/ 2; ix++) {
             final nx = px + (ix / steps) * radiusNorm * 2;
             final ny = py + (iy / steps) * radiusNorm * 2;
-            // Rotasi 90° searah jarum jam jika sensor Android landscape
-            final sx = (w > h ? ny * w : nx * w).round();
-            final sy = (w > h ? (1.0 - nx) * h : ny * h).round();
+            // Pemetaan koordinat portrait ke orientasi sensor kamera Android/iOS
+            int sx;
+            int sy;
+            if (w > h && sensorOrientation == 270) {
+              sx = ((1.0 - ny) * w).round();
+              sy = (nx * h).round();
+            } else if (w > h) {
+              sx = (ny * w).round();
+              sy = ((1.0 - nx) * h).round();
+            } else {
+              sx = (nx * w).round();
+              sy = (ny * h).round();
+            }
             final rgb = pixelAt(sx, sy);
             if (rgb[0] > 246 && rgb[1] > 246 && rgb[2] > 246) glare++;
             final lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
@@ -807,8 +818,8 @@ class ColorAiService {
     }
 
     final calScore = _clamp(100 - math.max(0, dEAfter - 1) * 7, 25, 100);
-    final fitScore = (_clamp(100 - math.max(0, chA.curveDeltaE - 1.5) * 4.2) +
-            _clamp(100 - math.max(0, chB.curveDeltaE - 1.5) * 4.2)) /
+    final fitScore = (_clamp(100 - math.max(0, chA.curveDeltaE - 1.5) * 4.2, 0, 100) +
+            _clamp(100 - math.max(0, chB.curveDeltaE - 1.5) * 4.2, 0, 100)) /
         2;
     final conf = _clamp(calScore * 0.5 + fitScore * 0.5 - math.max(chA.glarePct, chB.glarePct), 15, 99).round();
 
