@@ -121,7 +121,7 @@ class ScanResult {
   /// Catatan ilmiah: merupakan indeks relatif kolorimetri, bukan probabilitas diagnosis klinis.
   int get burnoutPct => kanalA.value.clamp(0.0, 100.0).round();
 
-  /// Persentase Indeks Risiko Skrining Hipertensi (0–100%) dari Kanal B (Na⁺/Cl⁻ 20–120 mM)
+  /// Persentase Indeks Risiko Skrining Hipertensi (0–100%) dari Kanal B (Cl⁻ 20–120 mM)
   int get hypertensionPct => (((kanalB.value - 20.0) / 100.0) * 100.0).clamp(0.0, 100.0).round();
 
   Map<String, dynamic> toJson() => {
@@ -474,7 +474,7 @@ class ColorAiService {
     final resized = decoded.width > 960 ? img.copyResize(decoded, width: 960) : decoded;
 
     // Koordinat tepat di tengah mengikuti bentuk 3-zona (Trident Y-Plus):
-    // Kanal A (kiri atas: Kortisol), Kanal C (tengah atas: pH), Kanal B (kanan atas: Na+/Cl-)
+    // Kanal A (kiri atas: Kortisol), Kanal C (tengah atas: pH), Kanal B (kanan atas: Cl-)
     final kanalARoi = sampleRegion(resized, nx: 0.27, ny: 0.40, nw: 0.13, nh: 0.13, circle: true);
     final kanalCRoi = sampleRegion(resized, nx: 0.50, ny: 0.34, nw: 0.12, nh: 0.12, circle: true);
     final kanalBRoi = sampleRegion(resized, nx: 0.73, ny: 0.40, nw: 0.13, nh: 0.13, circle: true);
@@ -771,8 +771,8 @@ class ColorAiService {
 
     final chB = _evalChannel(
       key: 'kanalB',
-      label: 'Na⁺/Cl⁻ (Hipertensi)',
-      unit: 'mM NaCl',
+      label: 'Cl⁻ (Klorida)',
+      unit: 'mM Cl⁻',
       rawRgb: kanalBRoi.rgb,
       calRgb: applyColor(kanalBRoi.rgb),
       points: curves.kanalB,
@@ -803,7 +803,7 @@ class ColorAiService {
     if (!aH && !bH) {
       riskCode = 'STABIL';
       riskTitle = 'Kondisi Fisiologis Stabil';
-      riskSummary = 'Kanal A (kortisol), Kanal B (Na⁺/Cl⁻), dan Kanal C (pH keringat ${chC.value}) berada pada rentang normal.';
+      riskSummary = 'Kanal A (kortisol), Kanal C (pH keringat ${chC.value}), dan Kanal B (Cl⁻) berada pada rentang normal.';
       recs = [
         'Pertahankan istirahat cukup (7–8 jam) dan manajemen stres harian.',
         'Jaga hidrasi air putih yang seimbang sepanjang hari.',
@@ -812,7 +812,7 @@ class ColorAiService {
     } else if (aH && !bH) {
       riskCode = 'BURNOUT';
       riskTitle = 'Indikasi Burnout / Stres Akut';
-      riskSummary = 'Kanal A bergeser kuat ke magenta (kortisol tinggi), Kanal B normal, Kanal C pH ${chC.value} (${chC.level}).';
+      riskSummary = 'Kanal A bergeser kuat ke magenta (kortisol tinggi), Kanal C pH ${chC.value} (${chC.level}), Kanal B (Cl⁻) normal.';
       recs = [
         'Disarankan istirahat cukup, jeda pemulihan, dan manajemen stres.',
         'Kurangi konsumsi kafein sementara waktu.',
@@ -820,8 +820,8 @@ class ColorAiService {
       ];
     } else if (!aH && bH) {
       riskCode = 'HIPERTENSI';
-      riskTitle = 'Waspada Retensi Natrium / Risiko Hipertensi';
-      riskSummary = 'Kanal B bergeser ke merah bata/ungu (elektrolit tinggi), Kanal A normal, Kanal C pH ${chC.value} (${chC.level}).';
+      riskTitle = 'Waspada Klorida (Cl⁻) Tinggi / Risiko Hipertensi';
+      riskSummary = 'Kanal B bergeser ke merah bata/ungu (Cl⁻ tinggi), Kanal A (kortisol) normal, Kanal C pH ${chC.value} (${chC.level}).';
       recs = [
         'Kurangi konsumsi garam harian dan makanan tinggi natrium.',
         'Lakukan pemeriksaan tekanan darah dengan tensimeter digital standar.',
@@ -830,7 +830,7 @@ class ColorAiService {
     } else {
       riskCode = 'GANDA';
       riskTitle = 'Zona Risiko Ganda (Stress-Induced Hypertension)';
-      riskSummary = 'Kanal A (kortisol) dan Kanal B (Na⁺/Cl⁻) tinggi simultan; Kanal C pH ${chC.value} (${chC.level}).';
+      riskSummary = 'Kanal A (kortisol) dan Kanal B (Cl⁻) tinggi simultan; Kanal C pH ${chC.value} (${chC.level}).';
       recs = [
         'Prioritaskan istirahat segera, hidrasi cukup, serta kurangi garam & kafein.',
         'Cek tekanan darah menggunakan tensimeter digital terkalibrasi.',
@@ -877,12 +877,12 @@ class ColorAiService {
       contextNotes.add('Tidur < 5 jam dapat memicu kenaikan kortisol & kelelahan akut.');
     }
     if (recentExercise) {
-      contextNotes.add('Baru berolahraga (< 60 mnt): elektrolit Na⁺/Cl⁻ berfluktuasi akibat aktivitas fisik.');
+      contextNotes.add('Baru berolahraga (< 60 mnt): kadar Cl⁻ keringat berfluktuasi akibat aktivitas fisik.');
     }
     if (chC.value < 5.2) {
-      contextNotes.add('Kanal C pH keringat asam (pH ${chC.value}): cek potensi interferensi pH terhadap pembacaan Na⁺/Cl⁻ (Kanal B).');
+      contextNotes.add('Kanal C pH keringat asam (pH ${chC.value}): cek potensi interferensi pH terhadap pembacaan Cl⁻ (Kanal B).');
     } else if (chC.value > 7.2) {
-      contextNotes.add('Kanal C pH keringat basa (pH ${chC.value}): dapat memengaruhi indikator kimia Kanal B (perlu verifikasi lab).');
+      contextNotes.add('Kanal C pH keringat basa (pH ${chC.value}): dapat memengaruhi indikator kimia Cl⁻ pada Kanal B (perlu verifikasi lab).');
     }
 
     // Quality Gate (stop-flow L5 + cahaya gelap + confidence rendah)
@@ -1017,10 +1017,10 @@ class ColorAiService {
                     ? 'Warna biru: keringat cenderung basa (pH > 7.2).'
                     : 'Warna hijau: pH keringat berada pada rentang fisiologis normal.')
             : (level == 'Tinggi'
-                ? 'Pergeseran menuju merah bata/ungu: indikasi Na⁺/Cl⁻ tinggi.'
+                ? 'Pergeseran menuju merah bata/ungu: indikasi klorida (Cl⁻) tinggi.'
                 : level == 'Sedang'
-                    ? 'Zona peralihan kuning-oranye: pantau asupan garam.'
-                    : 'Rentang biru/hijau-kebiruan: elektrolit terkendali.');
+                    ? 'Zona peralihan kuning-oranye: pantau asupan garam & Cl⁻.'
+                    : 'Rentang biru/hijau-kebiruan: kadar Cl⁻ terkendali.');
 
     return ChannelResult(
       key: key,

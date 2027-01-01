@@ -99,7 +99,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF1C1C1E)),
                                     ),
                                     Text(
-                                      'A: ${r['kanal_a_value']} (${r['kanal_a_level']}) • B: ${r['kanal_b_value']} mM${r['kanal_c_ph'] != null ? " • pH ${r['kanal_c_ph']}" : ""}',
+                                      'Kortisol: ${r['kanal_a_value']} (${r['kanal_a_level']})${r['kanal_c_ph'] != null ? " • pH ${r['kanal_c_ph']}" : ""} • Cl⁻: ${r['kanal_b_value']} mM',
                                       style: const TextStyle(fontSize: 11.5, color: Color(0xFF4B615F)),
                                     ),
                                     Text(

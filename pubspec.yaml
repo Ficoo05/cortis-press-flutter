@@ -1,7 +1,7 @@
 name: cortis_press
 description: "CORTIS-PRESS: Dual-Channel Colorimetric Paper Patch AI Scanner (PKM-KC)"
 publish_to: "none"
-version: 2.0.0+8
+version: 2.1.0+9
 
 environment:
   sdk: ">=3.3.0 <4.0.0"

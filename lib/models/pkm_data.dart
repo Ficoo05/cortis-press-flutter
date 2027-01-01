@@ -54,7 +54,7 @@ class PkmData {
       'id': 'L4',
       'name': 'Zona Reaksi (3 Kanal)',
       'material': 'Kertas saring 3 titik reaksi Ø 5 mm (pengembangan Trident dari desain awal 2 titik)',
-      'func': 'Kanal A: BT–TMAH (kuning → magenta, kortisol). Kanal C: bromothymol blue terpisah (kuning/hijau/biru, pH 4,5–8,0). Kanal B: Na⁺/Cl⁻ bebas merkuri (biru/kuning → merah bata/ungu).',
+      'func': 'Kanal A: Kortisol (BT–TMAH, kuning → magenta). Kanal C: pH terpisah (bromothymol blue, kuning/hijau/biru, pH 4,5–8,0). Kanal B: Cl⁻ (klorida bebas merkuri, biru/kuning → merah bata/ungu).',
       'color': Color(0xFFC82B78),
     },
     {
@@ -86,7 +86,7 @@ class PkmData {
       'lab': 'Kortisol darah/saliva/urin',
       'tensi': 'Tekanan darah & nadi',
       'sensor': 'Ion elektrolit keringat',
-      'cortis': 'Kortisol + Na⁺/Cl⁻ & pH sekaligus',
+      'cortis': 'Kortisol, pH & Cl⁻ sekaligus',
     },
     {
       'param': 'Pengambilan Sampel',

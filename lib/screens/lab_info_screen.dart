@@ -188,7 +188,7 @@ class _LabInfoScreenState extends State<LabInfoScreen> with SingleTickerProvider
               children: const [
                 Text('1. Konsistensi Optik: 3–4 HP Android, lampu putih/hangat/siang (ΔE₀₀ strip mini vs tanpa strip).', style: TextStyle(fontSize: 12)),
                 SizedBox(height: 6),
-                Text('2. Validasi Kimia & Kanal B: UV-Vis / pH meter; cek interferensi pH terhadap Na⁺/Cl⁻ (20–120 mM).', style: TextStyle(fontSize: 12)),
+                Text('2. Validasi Kimia & Kanal B (Cl⁻): UV-Vis / pH meter; cek interferensi pH (Kanal C) terhadap Cl⁻ (20–120 mM).', style: TextStyle(fontSize: 12)),
                 SizedBox(height: 6),
                 Text('3. Uji Model AI: pisahkan data latih/uji berdasarkan cahaya & perangkat (confusion matrix / MAE / R²).', style: TextStyle(fontSize: 12)),
                 SizedBox(height: 6),

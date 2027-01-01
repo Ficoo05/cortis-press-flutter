@@ -153,14 +153,14 @@ class _ResultScreenState extends State<ResultScreen> {
 
           const SizedBox(height: 12),
 
-          // 2. Ringkasan 3 Kanal (Kortisol, pH Terpisah, Na⁺/Cl⁻)
+          // 2. Ringkasan 3 Kanal (Kortisol, pH, Cl⁻)
           Row(
             children: [
               Expanded(child: _channelSimpleCard(r.kanalA, 'A • Kortisol', const Color(0xFFD82C7D))),
               const SizedBox(width: 8),
               Expanded(child: _channelSimpleCard(r.kanalC, 'C • pH', const Color(0xFF248A3D))),
               const SizedBox(width: 8),
-              Expanded(child: _channelSimpleCard(r.kanalB, 'B • Na⁺/Cl⁻', const Color(0xFF007AFF))),
+              Expanded(child: _channelSimpleCard(r.kanalB, 'B • Cl⁻', const Color(0xFF007AFF))),
             ],
           ),
 
@@ -245,9 +245,9 @@ class _ResultScreenState extends State<ResultScreen> {
                 _techRow('Kanal C (pH) RGB', '${r.kanalC.rgb.join(", ")} (${r.kanalC.hex})'),
                 _techRow('Kanal C (pH) HSV', '${r.kanalC.hsv.h}°, ${r.kanalC.hsv.s}%, ${r.kanalC.hsv.v}%'),
                 _techRow('Kanal C (pH) CIELAB', 'L*${r.kanalC.lab.l} a*${r.kanalC.lab.a} b*${r.kanalC.lab.b}'),
-                _techRow('Kanal B RGB / Hex', '${r.kanalB.rgb.join(", ")} (${r.kanalB.hex})'),
-                _techRow('Kanal B HSV', '${r.kanalB.hsv.h}°, ${r.kanalB.hsv.s}%, ${r.kanalB.hsv.v}%'),
-                _techRow('Kanal B CIELAB', 'L*${r.kanalB.lab.l} a*${r.kanalB.lab.a} b*${r.kanalB.lab.b}'),
+                _techRow('Kanal B (Cl⁻) RGB', '${r.kanalB.rgb.join(", ")} (${r.kanalB.hex})'),
+                _techRow('Kanal B (Cl⁻) HSV', '${r.kanalB.hsv.h}°, ${r.kanalB.hsv.s}%, ${r.kanalB.hsv.v}%'),
+                _techRow('Kanal B (Cl⁻) CIELAB', 'L*${r.kanalB.lab.l} a*${r.kanalB.lab.a} b*${r.kanalB.lab.b}'),
                 if (r.warnings.isNotEmpty) ...[
                   const Divider(),
                   ...r.warnings.map(

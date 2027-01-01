@@ -28,7 +28,7 @@ class JknColors {
 
   // Biomarker Channel Accents
   static const Color kanalA = Color(0xFFD82C7D); // BT-TMAH Magenta
-  static const Color kanalB = Color(0xFF007AFF); // Bromothymol Blue / NaCl
+  static const Color kanalB = Color(0xFF007AFF); // Klorida (Cl⁻) bebas merkuri
 }
 
 ThemeData buildJknTheme() {

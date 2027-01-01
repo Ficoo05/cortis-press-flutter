@@ -9,9 +9,9 @@ import '../services/supabase_service.dart';
 import '../theme/jkn_theme.dart';
 import 'result_screen.dart';
 
-/// Pemindai REAL-TIME TANPA MEMOTRET (v2.0.0+8 — 3 Zona Trident):
+/// Pemindai REAL-TIME TANPA MEMOTRET (v2.1.0+9 — 3 Zona Trident):
 /// - Bingkai DI TENGAH berbentuk alat 3-zona CORTIS-PRESS (Y-Plus / Trident)
-/// - Kanal A (Kortisol/Burnout), Kanal C (pH terpisah), Kanal B (Na⁺/Cl⁻/Hipertensi)
+/// - Kanal A (Kortisol), Kanal C (pH), Kanal B (Cl⁻)
 /// - Begitu kamera diarahkan, AI langsung membaca 3 warna secara otomatis!
 class ScanScreen extends StatefulWidget {
   final ValueChanged<ScanResult> onScanCompleted;
@@ -253,7 +253,7 @@ class _ScanScreenState extends State<ScanScreen> {
                   const SizedBox(width: 8),
                   Expanded(child: _popupChannelTile('C • pH', res.kanalC)),
                   const SizedBox(width: 8),
-                  Expanded(child: _popupChannelTile('B • Na⁺/Cl⁻', res.kanalB)),
+                  Expanded(child: _popupChannelTile('B • Cl⁻', res.kanalB)),
                 ],
               ),
               if (res.contextNotes.isNotEmpty) ...[
@@ -295,9 +295,9 @@ class _ScanScreenState extends State<ScanScreen> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Kanal A: ${res.kanalA.hex} • RGB(${res.kanalA.rgb.join(", ")}) • ΔE₀₀=${res.kanalA.curveDeltaE}\n'
-                      'Kanal B: ${res.kanalB.hex} • RGB(${res.kanalB.rgb.join(", ")}) • ΔE₀₀=${res.kanalB.curveDeltaE}\n'
+                      'Kanal A (Kortisol): ${res.kanalA.hex} • RGB(${res.kanalA.rgb.join(", ")}) • ΔE₀₀=${res.kanalA.curveDeltaE}\n'
                       'Kanal C (pH): ${res.kanalC.hex} • pH ${res.kanalC.value} (${res.kanalC.level}) • ΔE₀₀=${res.kanalC.curveDeltaE}\n'
+                      'Kanal B (Cl⁻): ${res.kanalB.hex} • RGB(${res.kanalB.rgb.join(", ")}) • ΔE₀₀=${res.kanalB.curveDeltaE}\n'
                       'Kalibrasi: ${res.calibrationMode} • ΔE₀₀ ${res.deltaEBefore} → ${res.deltaEAfter}',
                       style: const TextStyle(fontSize: 11, fontFamily: 'monospace', color: JknColors.textMuted, height: 1.45),
                     ),
@@ -969,7 +969,7 @@ class _ScanScreenState extends State<ScanScreen> {
 }
 
 /// Overlay siluet persis 3-ZONA (Trident Y-Plus):
-/// Kanal A (kiri atas: Kortisol), Kanal C (tengah atas: pH), Kanal B (kanan atas: Na+/Cl-)
+/// Kanal A (kiri atas: Kortisol), Kanal C (tengah atas: pH), Kanal B (kanan atas: Cl⁻)
 class _CenteredYPatchPainter extends CustomPainter {
   const _CenteredYPatchPainter();
 
@@ -1039,9 +1039,9 @@ class _CenteredYPatchPainter extends CustomPainter {
       tp.paint(canvas, pos - Offset(tp.width / 2, 0));
     }
 
-    drawTag('Kanal A', aCenter + Offset(0, rZone + 5), const Color(0xFFFF9EC6));
+    drawTag('Kortisol (A)', aCenter + Offset(0, rZone + 5), const Color(0xFFFF9EC6));
     drawTag('pH (C)', cCenter + Offset(0, -rZone * 0.94 - 14), const Color(0xFF9EFFB9));
-    drawTag('Kanal B', bCenter + Offset(0, rZone + 5), const Color(0xFF9EE4FF));
+    drawTag('Cl⁻ (B)', bCenter + Offset(0, rZone + 5), const Color(0xFF9EE4FF));
     drawTag('Inlet', inlet + Offset(0, w * 0.072), Colors.white);
   }
 
