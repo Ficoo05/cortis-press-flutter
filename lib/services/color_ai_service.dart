@@ -75,6 +75,8 @@ class ScanResult {
   final String qualityGateLabel;
   final String qualityGateMessage;
   final List<String> qualityGateTips;
+  final bool stopFlowOk;
+  final List<String> contextNotes;
   final String lightingLabel;
   final List<String> warnings;
   final ChannelResult kanalA;
@@ -100,6 +102,8 @@ class ScanResult {
     required this.qualityGateLabel,
     required this.qualityGateMessage,
     required this.qualityGateTips,
+    this.stopFlowOk = true,
+    this.contextNotes = const [],
     required this.lightingLabel,
     required this.warnings,
     required this.kanalA,
@@ -321,15 +325,15 @@ class ColorAiService {
     final trim = (samples.length * 0.15).floor();
     final kept = samples.length > 10 ? samples.sublist(trim, samples.length - trim) : samples;
 
-    double sr = 0, sg = 0, sb = 0;
-    for (final s in kept) {
-      sr += s[0];
-      sg += s[1];
-      sb += s[2];
+    double medianChannel(int ch) {
+      final vals = kept.map((s) => s[ch]).toList()..sort();
+      final m = vals.length ~/ 2;
+      return vals.length.isOdd ? vals[m] : (vals[m - 1] + vals[m]) / 2.0;
     }
-    final mr = sr / kept.length;
-    final mg = sg / kept.length;
-    final mb = sb / kept.length;
+
+    final mr = medianChannel(0);
+    final mg = medianChannel(1);
+    final mb = medianChannel(2);
 
     double variance = 0;
     for (final s in kept) {
@@ -352,16 +356,19 @@ class ColorAiService {
     Uint8List bytes, {
     required CalibrationCurveSet curves,
     int reactionMinute = 15,
+    bool stopFlowOk = true,
+    int? scanHour,
+    String sleepLevel = 'mid',
+    bool recentExercise = false,
   }) {
     final decoded = img.decodeImage(bytes);
     if (decoded == null) return null;
     final resized = decoded.width > 1024 ? img.copyResize(decoded, width: 1024) : decoded;
 
-    // Posisi guide frame proporsional (cocok dengan overlay kamera di ScanScreen)
-    final kanalARoi = sampleRegion(resized, nx: 0.24, ny: 0.42, nw: 0.12, nh: 0.10, circle: true);
-    final kanalBRoi = sampleRegion(resized, nx: 0.42, ny: 0.42, nw: 0.12, nh: 0.10, circle: true);
+    // Posisi guide frame proporsional (cocok dengan overlay sudut hijau + strip mini 6 kotak)
+    final kanalARoi = sampleRegion(resized, nx: 0.24, ny: 0.42, nw: 0.11, nh: 0.09, circle: true);
+    final kanalBRoi = sampleRegion(resized, nx: 0.42, ny: 0.42, nw: 0.11, nh: 0.09, circle: true);
 
-    // 6-Patch Kartu Referensi Warna 2×3 di sisi kanan frame
     const cardLeft = 0.56;
     const cardTop = 0.34;
     const cellW = 0.125;
@@ -372,8 +379,8 @@ class ColorAiService {
         resized,
         nx: cardLeft + (p.col + 0.5) * cellW,
         ny: cardTop + (p.row + 0.5) * cellH,
-        nw: cellW * 0.55,
-        nh: cellH * 0.55,
+        nw: cellW * 0.52,
+        nh: cellH * 0.52,
         circle: false,
       );
     }
@@ -384,6 +391,10 @@ class ColorAiService {
       kanalBRoi: kanalBRoi,
       curves: curves,
       reactionMinute: reactionMinute,
+      stopFlowOk: stopFlowOk,
+      scanHour: scanHour,
+      sleepLevel: sleepLevel,
+      recentExercise: recentExercise,
     );
   }
 
@@ -421,6 +432,10 @@ class ColorAiService {
     required CalibrationCurveSet curves,
     bool lowLightBoost = true,
     int reactionMinute = 15,
+    bool stopFlowOk = true,
+    int? scanHour,
+    String sleepLevel = 'mid',
+    bool recentExercise = false,
   }) {
     final wPatch = measuredPatches['W']!;
     final rawWhiteLum = (0.2126 * wPatch.rgb[0] + 0.7152 * wPatch.rgb[1] + 0.0722 * wPatch.rgb[2]).round();
@@ -616,29 +631,58 @@ class ColorAiService {
         'Kanal A (${chA.hex}) terbaca ${chA.value} (${chA.level}); Kanal B (${chB.hex}) terbaca ${chB.value} mM (${chB.level}). '
         'Klasifikasi: $riskTitle.';
 
-    // Quality Gate (cegah tebakan salah di cahaya gelap)
+    // Konteks Fisiologis (Jam Sirkadian, Durasi Tidur, Olahraga)
+    final hr = scanHour ?? DateTime.now().hour;
+    final contextNotes = <String>[];
+    if (hr >= 5 && hr <= 9) {
+      contextNotes.add('Jam $hr:00 (pagi): kortisol alami lebih tinggi (ritme sirkadian).');
+    }
+    if (sleepLevel == 'low') {
+      contextNotes.add('Tidur < 5 jam dapat memicu kenaikan kortisol & kelelahan akut.');
+    }
+    if (recentExercise) {
+      contextNotes.add('Baru berolahraga (< 60 mnt): elektrolit Na⁺/Cl⁻ berfluktuasi akibat aktivitas fisik.');
+    }
+
+    // Quality Gate (stop-flow L5 + cahaya gelap + confidence rendah)
     final maxGlare = math.max(chA.glarePct, chB.glarePct);
     var gateStatus = 'READY';
     var gateLabel = 'Kualitas Optimal';
-    var gateMsg = 'Pencahayaan seimbang dan kartu warna 2×3 terkalibrasi akurat.';
+    var gateMsg = 'Pencahayaan seimbang dan strip referensi mini matte terkalibrasi.';
     final gateTips = <String>[];
 
-    if (rawWhiteLum < 68 || (dEAfter > 10 && rawWhiteLum < 100)) {
+    if (!stopFlowOk) {
+      gateStatus = 'BLOCKED';
+      gateLabel = 'Tunggu Indikator Stop-Flow L5';
+      gateMsg = 'Indikator stop-flow L5 belum terisi merata (pad ≤ 60 μL). Pemindaian terlalu dini berisiko menghasilkan status "Normal" palsu.';
+      gateTips.addAll([
+        'Tunggu hingga kedua zona Ø 5 mm terisi merata (maksimal ≤ 15 menit).',
+        'Aktifkan toggle "Stop-Flow OK" lalu potret ulang.',
+      ]);
+    } else if (rawWhiteLum < 68 || (dEAfter > 10 && rawWhiteLum < 100)) {
       gateStatus = 'BLOCKED';
       gateLabel = 'Cahaya Terlalu Gelap — Ulangi Foto';
-      gateMsg = 'Luminansi kartu putih hanya $rawWhiteLum/255 (ΔE₀₀ = $dEAfter). Hasil disembunyikan sementara agar tidak salah baca.';
+      gateMsg = 'Luminansi strip putih hanya $rawWhiteLum/255 (ΔE₀₀ = $dEAfter). Hasil disembunyikan agar tidak salah baca.';
       gateTips.addAll([
         'Pindah ke dekat jendela atau area terang merata.',
         'Aktifkan tombol senter HP dengan sudut miring 10–15°.',
-        'Pastikan kotak Kartu 2×3 tepat di atas kartu referensi.',
+        'Pastikan strip referensi mini matte berada di samping patch.',
+      ]);
+    } else if (conf < 55) {
+      gateStatus = 'BLOCKED';
+      gateLabel = 'Ulangi Foto — Pembacaan Belum Valid';
+      gateMsg = 'Tingkat keyakinan rendah ($conf%, ΔE₀₀ = $dEAfter). Aplikasi tidak memaksa masuk ke kategori risiko.';
+      gateTips.addAll([
+        'Pastikan patch & strip mini matte masuk dalam bingkai sudut hijau.',
+        'Kurangi pantulan kilap film L5 dan pastikan foto fokus tajam.',
       ]);
     } else if (dEAfter > 6.5 || maxGlare > 16 || rawWhiteLum < 110) {
       gateStatus = 'WARNING';
       gateLabel = 'Perlu Perhatian Pencahayaan';
       gateMsg = 'Hasil tetap ditampilkan, namun akurasi dapat ditingkatkan.';
-      if (rawWhiteLum < 110) gateTips.add('Cahaya agak redup ($rawWhiteLum/255) — Low-Light Boost ×${exposureGain.toStringAsFixed(1)} aktif.');
+      if (rawWhiteLum < 110) gateTips.add('Cahaya redup ($rawWhiteLum/255) — Low-Light Boost ×${exposureGain.toStringAsFixed(1)} aktif.');
       if (maxGlare > 16) gateTips.add('Silau film L5 (${maxGlare.toStringAsFixed(0)}%) — miringkan HP 10–15°.');
-      if (dEAfter > 6.5) gateTips.add('Kartu warna kurang pas (ΔE₀₀ = $dEAfter).');
+      if (dEAfter > 6.5) gateTips.add('Strip referensi kurang pas (ΔE₀₀ = $dEAfter).');
     }
 
     return ScanResult(
@@ -656,6 +700,8 @@ class ColorAiService {
       qualityGateLabel: gateLabel,
       qualityGateMessage: gateMsg,
       qualityGateTips: gateTips,
+      stopFlowOk: stopFlowOk,
+      contextNotes: contextNotes,
       lightingLabel: lightingLabel,
       warnings: warnings,
       kanalA: chA,

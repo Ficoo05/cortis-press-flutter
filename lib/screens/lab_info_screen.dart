@@ -177,6 +177,26 @@ class _LabInfoScreenState extends State<LabInfoScreen> with SingleTickerProvider
             ),
           ),
         ),
+        const SizedBox(height: 14),
+        const Text('Kerangka Uji Akurasi & Validasi', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: const [
+                Text('1. Konsistensi Optik: 3–4 HP Android, lampu putih/hangat/siang (ΔE₀₀ strip mini vs tanpa strip).', style: TextStyle(fontSize: 12)),
+                SizedBox(height: 6),
+                Text('2. Validasi Kimia & Kanal B: UV-Vis / pH meter; cek interferensi pH terhadap Na⁺/Cl⁻ (20–120 mM).', style: TextStyle(fontSize: 12)),
+                SizedBox(height: 6),
+                Text('3. Uji Model AI: pisahkan data latih/uji berdasarkan cahaya & perangkat (confusion matrix / MAE / R²).', style: TextStyle(fontSize: 12)),
+                SizedBox(height: 6),
+                Text('4. Pilot Uji Pakai: log jam, tidur, olahraga, tensimeter digital & kuesioner PSS-10.', style: TextStyle(fontSize: 12)),
+              ],
+            ),
+          ),
+        ),
         const SizedBox(height: 16),
       ],
     );

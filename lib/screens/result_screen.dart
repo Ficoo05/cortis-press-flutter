@@ -148,6 +148,26 @@ class _ResultScreenState extends State<ResultScreen> {
 
           const SizedBox(height: 14),
 
+          // Konteks Fisiologis (Jam Sirkadian, Tidur, Olahraga)
+          if (r.contextNotes.isNotEmpty) ...[
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF5E0),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Konteks Fisiologis', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Color(0xFF8C5200))),
+                  const SizedBox(height: 4),
+                  ...r.contextNotes.map((n) => Text('• $n', style: const TextStyle(fontSize: 12, color: Color(0xFF6B4100)))),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
+
           // 3. Rekomendasi Praktis
           Card(
             child: Padding(
