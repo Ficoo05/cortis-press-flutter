@@ -352,6 +352,97 @@ class ColorAiService {
   }
 
   /// Analisis langsung dari bytes foto kamera/galeri sesuai posisi guide frame
+  /// Analisis langsung dari piksel RGB mentah (dipakai oleh Live Camera Stream TANPA memotret!)
+  /// Menggunakan latar kertas putih Whatman Grade 1 di dalam patch sebagai Auto White Balance
+  /// (mode cepat tanpa kartu samping — untuk uji lab kuantitatif tetap bandingkan dgn strip mini matte).
+  static ScanResult analyzePatchCenterOnly({
+    required RoiSample kanalARoi,
+    required RoiSample kanalBRoi,
+    required RoiSample paperWhiteRoi,
+    required CalibrationCurveSet curves,
+    bool lowLightBoost = true,
+    int reactionMinute = 15,
+    bool stopFlowOk = true,
+    int? scanHour,
+    String sleepLevel = 'mid',
+    bool recentExercise = false,
+  }) {
+    // Susun referensi sintetis berbasis putih kertas Whatman L3 (Auto-WB adaptif tanpa kartu samping)
+    final wp = paperWhiteRoi.rgb;
+    final wl = (0.2126 * wp[0] + 0.7152 * wp[1] + 0.0722 * wp[2]).clamp(1.0, 255.0);
+    final tgtW = kReferencePatches.first.rgb; // [242, 242, 240]
+
+    // Estimasi warna patch referensi di bawah pencahayaan saat ini
+    final gains = [
+      (wp[0] / tgtW[0]).clamp(0.15, 2.0),
+      (wp[1] / tgtW[1]).clamp(0.15, 2.0),
+      (wp[2] / tgtW[2]).clamp(0.15, 2.0),
+    ];
+
+    final syntheticRef = <String, RoiSample>{
+      for (final p in kReferencePatches)
+        p.id: RoiSample(
+          rgb: p.id == 'W'
+              ? wp
+              : [
+                  _clampByte(p.rgb[0] * gains[0]),
+                  _clampByte(p.rgb[1] * gains[1]),
+                  _clampByte(p.rgb[2] * gains[2]),
+                ],
+          glarePct: paperWhiteRoi.glarePct,
+          homogeneity: paperWhiteRoi.homogeneity,
+        ),
+    };
+
+    final res = analyzeSamples(
+      measuredPatches: syntheticRef,
+      kanalARoi: kanalARoi,
+      kanalBRoi: kanalBRoi,
+      curves: curves,
+      lowLightBoost: lowLightBoost,
+      reactionMinute: reactionMinute,
+      stopFlowOk: stopFlowOk,
+      scanHour: scanHour,
+      sleepLevel: sleepLevel,
+      recentExercise: recentExercise,
+    );
+
+    // Tambahkan catatan ilmiah transparan bila cahaya cukup gelap atau mode Auto-WB aktif
+    final updatedWarnings = [
+      ...res.warnings,
+      'Mode Live Patch-Only: kalibrasi memakai putih kertas Whatman (luminansi ${wl.round()}/255). Untuk uji lab ISO 3160-2, bandingkan dengan strip mini matte.',
+    ];
+
+    return ScanResult(
+      id: res.id,
+      timestamp: res.timestamp,
+      reactionMinute: res.reactionMinute,
+      isLabCalibrated: res.isLabCalibrated,
+      calibrationMode: 'auto-wb-patch',
+      confidence: res.confidence,
+      deltaEBefore: res.deltaEBefore,
+      deltaEAfter: res.deltaEAfter,
+      exposureGain: res.exposureGain,
+      whiteLum: res.whiteLum,
+      qualityGateStatus: res.qualityGateStatus,
+      qualityGateLabel: res.qualityGateLabel,
+      qualityGateMessage: res.qualityGateMessage,
+      qualityGateTips: res.qualityGateTips,
+      stopFlowOk: res.stopFlowOk,
+      contextNotes: res.contextNotes,
+      lightingLabel: res.lightingLabel,
+      warnings: updatedWarnings,
+      kanalA: res.kanalA,
+      kanalB: res.kanalB,
+      riskCode: res.riskCode,
+      riskTitle: res.riskTitle,
+      riskSummary: res.riskSummary,
+      recommendations: res.recommendations,
+      aiSummary: res.aiSummary,
+    );
+  }
+
+  /// Sampling cepat dari bytes foto Galeri pada posisi BINGKAI Y-CHANNEL DI TENGAH
   static ScanResult? analyzeImageBytes(
     Uint8List bytes, {
     required CalibrationCurveSet curves,
@@ -363,32 +454,18 @@ class ColorAiService {
   }) {
     final decoded = img.decodeImage(bytes);
     if (decoded == null) return null;
-    final resized = decoded.width > 1024 ? img.copyResize(decoded, width: 1024) : decoded;
+    final resized = decoded.width > 960 ? img.copyResize(decoded, width: 960) : decoded;
 
-    // Posisi guide frame proporsional (cocok dengan overlay sudut hijau + strip mini 6 kotak)
-    final kanalARoi = sampleRegion(resized, nx: 0.24, ny: 0.42, nw: 0.11, nh: 0.09, circle: true);
-    final kanalBRoi = sampleRegion(resized, nx: 0.42, ny: 0.42, nw: 0.11, nh: 0.09, circle: true);
+    // Koordinat tepat di tengah mengikuti bentuk Y-channel patch!
+    // Kanal A (kiri atas), Kanal B (kanan atas), Putih kertas Whatman (tengah atas antara A & B)
+    final kanalARoi = sampleRegion(resized, nx: 0.30, ny: 0.39, nw: 0.14, nh: 0.14, circle: true);
+    final kanalBRoi = sampleRegion(resized, nx: 0.70, ny: 0.39, nw: 0.14, nh: 0.14, circle: true);
+    final paperWhiteRoi = sampleRegion(resized, nx: 0.50, ny: 0.31, nw: 0.12, nh: 0.08, circle: false);
 
-    const cardLeft = 0.56;
-    const cardTop = 0.34;
-    const cellW = 0.125;
-    const cellH = 0.12;
-    final measured = <String, RoiSample>{};
-    for (final p in kReferencePatches) {
-      measured[p.id] = sampleRegion(
-        resized,
-        nx: cardLeft + (p.col + 0.5) * cellW,
-        ny: cardTop + (p.row + 0.5) * cellH,
-        nw: cellW * 0.52,
-        nh: cellH * 0.52,
-        circle: false,
-      );
-    }
-
-    return analyzeSamples(
-      measuredPatches: measured,
+    return analyzePatchCenterOnly(
       kanalARoi: kanalARoi,
       kanalBRoi: kanalBRoi,
+      paperWhiteRoi: paperWhiteRoi,
       curves: curves,
       reactionMinute: reactionMinute,
       stopFlowOk: stopFlowOk,
@@ -396,6 +473,115 @@ class ColorAiService {
       sleepLevel: sleepLevel,
       recentExercise: recentExercise,
     );
+  }
+
+  /// Sampling langsung dari CameraImage YUV420 / BGRA8888 (real-time tanpa memotret!)
+  static ScanResult? analyzeLiveCameraFrame(
+    dynamic cameraImage, {
+    required CalibrationCurveSet curves,
+    int reactionMinute = 15,
+    bool stopFlowOk = true,
+    int? scanHour,
+    String sleepLevel = 'mid',
+    bool recentExercise = false,
+  }) {
+    try {
+      final int w = cameraImage.width as int;
+      final int h = cameraImage.height as int;
+      final List planes = cameraImage.planes as List;
+      if (planes.isEmpty) return null;
+
+      // Helper konversi satu piksel ke RGB dari BGRA (iOS) atau YUV420 (Android)
+      List<int> pixelAt(int x, int y) {
+        final cx = x.clamp(0, w - 1);
+        final cy = y.clamp(0, h - 1);
+        if (planes.length == 1) {
+          // BGRA8888 (iOS)
+          final p0 = planes[0];
+          final Uint8List bytes = p0.bytes as Uint8List;
+          final int rowStride = p0.bytesPerRow as int;
+          final idx = cy * rowStride + cx * 4;
+          if (idx + 2 >= bytes.length) return [128, 128, 128];
+          return [bytes[idx + 2], bytes[idx + 1], bytes[idx]];
+        }
+        // YUV420 (Android)
+        final pY = planes[0];
+        final pU = planes[1];
+        final pV = planes[2];
+        final Uint8List yBytes = pY.bytes as Uint8List;
+        final Uint8List uBytes = pU.bytes as Uint8List;
+        final Uint8List vBytes = pV.bytes as Uint8List;
+        final int yStride = pY.bytesPerRow as int;
+        final int uvStride = pU.bytesPerRow as int;
+        final int uvPixStride = (pU.bytesPerPixel as int?) ?? 1;
+
+        final yIdx = cy * yStride + cx;
+        final uvIdx = (cy ~/ 2) * uvStride + (cx ~/ 2) * uvPixStride;
+        if (yIdx >= yBytes.length || uvIdx >= uBytes.length || uvIdx >= vBytes.length) {
+          return [128, 128, 128];
+        }
+        final yp = yBytes[yIdx].toDouble();
+        final up = uBytes[uvIdx].toDouble() - 128.0;
+        final vp = vBytes[uvIdx].toDouble() - 128.0;
+        final r = _clampByte(yp + 1.402 * vp);
+        final g = _clampByte(yp - 0.344136 * up - 0.714136 * vp);
+        final b = _clampByte(yp + 1.772 * up);
+        return [r, g, b];
+      }
+
+      // Perhatikan rotasi sensor kamera Android (umumnya landscape 90° di-preview portrait):
+      // Untuk frame landscape (w > h), tukar koordinat portrait → sensor!
+      RoiSample sampleNorm(double px, double py, double radiusNorm) {
+        final samples = <List<double>>[];
+        int glare = 0;
+        const steps = 7; // grid 7×7 = 49 titik (super cepat < 2 ms per frame!)
+        for (var iy = -steps ~/ 2; iy <= steps ~/ 2; iy++) {
+          for (var ix = -steps ~/ 2; ix <= steps ~/ 2; ix++) {
+            final nx = px + (ix / steps) * radiusNorm * 2;
+            final ny = py + (iy / steps) * radiusNorm * 2;
+            // Rotasi 90° searah jarum jam jika sensor Android landscape
+            final sx = (w > h ? ny * w : nx * w).round();
+            final sy = (w > h ? (1.0 - nx) * h : ny * h).round();
+            final rgb = pixelAt(sx, sy);
+            if (rgb[0] > 246 && rgb[1] > 246 && rgb[2] > 246) glare++;
+            final lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+            samples.add([rgb[0].toDouble(), rgb[1].toDouble(), rgb[2].toDouble(), lum]);
+          }
+        }
+        samples.sort((a, b) => a[3].compareTo(b[3]));
+        final trim = (samples.length * 0.15).floor();
+        final kept = samples.length > 10 ? samples.sublist(trim, samples.length - trim) : samples;
+        double med(int ch) {
+          final vals = kept.map((e) => e[ch]).toList()..sort();
+          final m = vals.length ~/ 2;
+          return vals.length.isOdd ? vals[m] : (vals[m - 1] + vals[m]) / 2.0;
+        }
+        return RoiSample(
+          rgb: [_clampByte(med(0)), _clampByte(med(1)), _clampByte(med(2))],
+          glarePct: glare / samples.length * 100.0,
+          homogeneity: 90,
+        );
+      }
+
+      // Sesuai posisi overlay Y-channel di tengah layar portrait:
+      final kanalARoi = sampleNorm(0.30, 0.39, 0.05);
+      final kanalBRoi = sampleNorm(0.70, 0.39, 0.05);
+      final paperWhiteRoi = sampleNorm(0.50, 0.31, 0.04);
+
+      return analyzePatchCenterOnly(
+        kanalARoi: kanalARoi,
+        kanalBRoi: kanalBRoi,
+        paperWhiteRoi: paperWhiteRoi,
+        curves: curves,
+        reactionMinute: reactionMinute,
+        stopFlowOk: stopFlowOk,
+        scanHour: scanHour,
+        sleepLevel: sleepLevel,
+        recentExercise: recentExercise,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   static List<double>? _solve4x4(List<List<double>> a, List<double> b) {

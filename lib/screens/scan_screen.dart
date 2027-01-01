@@ -7,12 +7,10 @@ import '../services/supabase_service.dart';
 import '../theme/jkn_theme.dart';
 import 'result_screen.dart';
 
-/// Layout Kamera v1.2 (Apple iOS + Protokol Ilmiah PKM-KC):
-/// - Bingkai sudut hijau (┌ ┐ └ ┘) + zona Ø 5 mm + strip mini matte 6 kotak
-/// - Zoom hardware 1× / 1.5× / 2× + slider halus (1.0× – 2.5×)
-/// - Timer inkubasi ≤ 15 menit (pengingat menit 5, 10, 15) + toggle Stop-Flow L5
-/// - Filter bias fisiologis 3 tap (jam, tidur, olahraga) sebelum analisis
-/// - Flash/Torch, AE/AF Lock, Galeri, Shutter bulat besar, & Demo sheet
+/// Pemindai REAL-TIME TANPA MEMOTRET (v1.3.0+4):
+/// - Bingkai DI TENGAH berbentuk persis alat Y-channel CORTIS-PRESS
+/// - TIDAK ada kotak warna-warni di samping lagi
+/// - Begitu kamera diarahkan, AI langsung membaca warna Kanal A & B secara otomatis!
 class ScanScreen extends StatefulWidget {
   final ValueChanged<ScanResult> onScanCompleted;
   const ScanScreen({super.key, required this.onScanCompleted});
@@ -28,15 +26,21 @@ class _ScanScreenState extends State<ScanScreen> {
   bool _aeLocked = false;
   bool _torchOn = false;
   bool _busy = false;
+  bool _streaming = false;
 
   double _zoom = 1.0;
   double _minZoom = 1.0;
   double _maxZoom = 2.5;
 
+  // Hasil live otomatis yang terus diperbarui saat kamera diarahkan
+  ScanResult? _liveResult;
+  DateTime _lastAnalyze = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _livePaused = false;
+
   // Protokol ilmiah PKM-KC
   int _reactionMinute = 15;
   bool _stopFlowOk = true;
-  String _sleepLevel = 'mid'; // good | mid | low
+  String _sleepLevel = 'mid';
   bool _recentExercise = false;
 
   // Timer inkubasi ≤ 15 menit
@@ -60,7 +64,11 @@ class _ScanScreenState extends State<ScanScreen> {
         (c) => c.lensDirection == CameraLensDirection.back,
         orElse: () => cams.first,
       );
-      final ctrl = CameraController(back, ResolutionPreset.high, enableAudio: false);
+      final ctrl = CameraController(
+        back,
+        ResolutionPreset.medium, // cepat & ringan untuk live AI stream
+        enableAudio: false,
+      );
       await ctrl.initialize();
       await ctrl.setFlashMode(FlashMode.off);
       final minZ = await ctrl.getMinZoomLevel().catchError((_) => 1.0);
@@ -76,9 +84,38 @@ class _ScanScreenState extends State<ScanScreen> {
         _maxZoom = maxZ > 2.5 ? 2.5 : (maxZ < 1.0 ? 1.0 : maxZ);
         _zoom = 1.0.clamp(_minZoom, _maxZoom);
       });
+      await _startLiveStream();
     } catch (_) {
       if (mounted) setState(() => _camError = true);
     }
+  }
+
+  Future<void> _startLiveStream() async {
+    final c = _controller;
+    if (c == null || !_camReady || _streaming) return;
+    _streaming = true;
+    await c.startImageStream((CameraImage frame) {
+      if (!mounted || _livePaused) return;
+      final now = DateTime.now();
+      // Baca warna live setiap 400 ms (halus & hemat baterai!)
+      if (now.difference(_lastAnalyze).inMilliseconds < 400) return;
+      _lastAnalyze = now;
+
+      final res = ColorAiService.analyzeLiveCameraFrame(
+        frame,
+        curves: AppSupabaseService.getActiveCurves(),
+        reactionMinute: _reactionMinute,
+        stopFlowOk: _stopFlowOk,
+        scanHour: now.hour,
+        sleepLevel: _sleepLevel,
+        recentExercise: _recentExercise,
+      );
+      if (res != null && mounted) {
+        setState(() => _liveResult = res);
+      }
+    }).catchError((_) {
+      _streaming = false;
+    });
   }
 
   Future<void> _setZoom(double z) async {
@@ -100,27 +137,10 @@ class _ScanScreenState extends State<ScanScreen> {
         final m = _elapsedSec ~/ 60;
         if (_elapsedSec % 60 == 0 && (m == 5 || m == 10 || m == 15)) {
           setState(() => _reactionMinute = m);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                m == 15
-                    ? 'Menit ke-15 tercapai — cek indikator Stop-Flow L5 lalu pindai!'
-                    : 'Titik kalibrasi menit ke-$m tercapai.',
-              ),
-            ),
-          );
         }
       });
       setState(() {});
     }
-  }
-
-  void _resetTimer() {
-    _timer?.cancel();
-    setState(() {
-      _timer = null;
-      _elapsedSec = 0;
-    });
   }
 
   String _fmtTimer() {
@@ -154,32 +174,6 @@ class _ScanScreenState extends State<ScanScreen> {
     } catch (_) {}
   }
 
-  Future<void> _captureAndAnalyze() async {
-    final c = _controller;
-    if (c == null || !_camReady || _busy) return;
-    setState(() => _busy = true);
-    try {
-      final file = await c.takePicture();
-      final bytes = await file.readAsBytes();
-      final res = ColorAiService.analyzeImageBytes(
-        bytes,
-        curves: AppSupabaseService.getActiveCurves(),
-        reactionMinute: _reactionMinute,
-        stopFlowOk: _stopFlowOk,
-        scanHour: DateTime.now().hour,
-        sleepLevel: _sleepLevel,
-        recentExercise: _recentExercise,
-      );
-      if (res != null && mounted) _openResult(res);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal memindai: $e')));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _pickGallery() async {
     final xfile = await ImagePicker().pickImage(source: ImageSource.gallery);
     if (xfile == null) return;
@@ -201,11 +195,15 @@ class _ScanScreenState extends State<ScanScreen> {
     }
   }
 
-  void _openContextAndDemoSheet() {
+  void _openResult(ScanResult res) {
+    widget.onScanCompleted(res);
+    Navigator.push(context, MaterialPageRoute(builder: (_) => ResultScreen(result: res)));
+  }
+
+  void _openContextSheet() {
     showModalBottomSheet(
       context: context,
       backgroundColor: JknColors.surface,
-      isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(
         builder: (ctx, setSheet) => SafeArea(
@@ -215,25 +213,23 @@ class _ScanScreenState extends State<ScanScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Konteks Fisiologis & Demo', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 12),
-                const Text('Durasi Tidur:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: JknColors.textMuted)),
-                const SizedBox(height: 6),
+                const Text('Konteks & Uji Demo', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   children: [
                     ChoiceChip(
-                      label: const Text('≥ 7 jam'),
+                      label: const Text('≥ 7j tidur'),
                       selected: _sleepLevel == 'good',
                       onSelected: (_) { setState(() => _sleepLevel = 'good'); setSheet(() {}); },
                     ),
                     ChoiceChip(
-                      label: const Text('5–7 jam'),
+                      label: const Text('5–7j'),
                       selected: _sleepLevel == 'mid',
                       onSelected: (_) { setState(() => _sleepLevel = 'mid'); setSheet(() {}); },
                     ),
                     ChoiceChip(
-                      label: const Text('< 5 jam'),
+                      label: const Text('< 5j'),
                       selected: _sleepLevel == 'low',
                       onSelected: (_) { setState(() => _sleepLevel = 'low'); setSheet(() {}); },
                     ),
@@ -241,21 +237,18 @@ class _ScanScreenState extends State<ScanScreen> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Baru berolahraga (< 60 mnt)', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  title: const Text('Baru berolahraga (< 60 mnt)', style: TextStyle(fontSize: 13.5)),
                   value: _recentExercise,
                   onChanged: (v) { setState(() => _recentExercise = v); setSheet(() {}); },
                 ),
                 const Divider(),
-                const Text('Uji Demo Cepat (Tanpa Patch Fisik):', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: JknColors.textMuted)),
-                const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
-                  runSpacing: 8,
                   children: [
-                    ActionChip(label: const Text('Stabil'), onPressed: () { Navigator.pop(ctx); _openResult(ColorAiService.runDemoScenario('stabil', 'led_warm')); }),
-                    ActionChip(label: const Text('Burnout'), onPressed: () { Navigator.pop(ctx); _openResult(ColorAiService.runDemoScenario('burnout', 'led_warm')); }),
-                    ActionChip(label: const Text('Hipertensi'), onPressed: () { Navigator.pop(ctx); _openResult(ColorAiService.runDemoScenario('hipertensi', 'led_warm')); }),
-                    ActionChip(label: const Text('Risiko Ganda'), onPressed: () { Navigator.pop(ctx); _openResult(ColorAiService.runDemoScenario('ganda', 'led_warm')); }),
+                    ActionChip(label: const Text('Demo Stabil'), onPressed: () { Navigator.pop(ctx); _openResult(ColorAiService.runDemoScenario('stabil', 'd65')); }),
+                    ActionChip(label: const Text('Burnout'), onPressed: () { Navigator.pop(ctx); _openResult(ColorAiService.runDemoScenario('burnout', 'd65')); }),
+                    ActionChip(label: const Text('Hipertensi'), onPressed: () { Navigator.pop(ctx); _openResult(ColorAiService.runDemoScenario('hipertensi', 'd65')); }),
+                    ActionChip(label: const Text('Risiko Ganda'), onPressed: () { Navigator.pop(ctx); _openResult(ColorAiService.runDemoScenario('ganda', 'd65')); }),
                   ],
                 ),
               ],
@@ -266,275 +259,304 @@ class _ScanScreenState extends State<ScanScreen> {
     );
   }
 
-  void _openResult(ScanResult res) {
-    widget.onScanCompleted(res);
-    Navigator.push(context, MaterialPageRoute(builder: (_) => ResultScreen(result: res)));
+  Color _riskColor(String code) {
+    switch (code) {
+      case 'STABIL':
+        return const Color(0xFF34C759);
+      case 'BURNOUT':
+        return const Color(0xFFFF9F0A);
+      case 'HIPERTENSI':
+        return const Color(0xFFFF6961);
+      default:
+        return const Color(0xFFFF453A);
+    }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    if (_controller != null && _streaming) {
+      _controller!.stopImageStream().catchError((_) {});
+    }
     _controller?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final live = _liveResult;
+
     return Scaffold(
       backgroundColor: const Color(0xFF0A0A0D),
       body: SafeArea(
-        child: Column(
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            // Viewfinder Kamera Penuh dengan Corner Brackets
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(26),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (_camReady && _controller != null)
-                        CameraPreview(_controller!)
-                      else
-                        Container(
-                          color: const Color(0xFF141418),
-                          alignment: Alignment.center,
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Text(
-                              _camError
-                                  ? 'Kamera tidak tersedia.\nGunakan tombol Galeri atau Demo.'
-                                  : 'Menyiapkan kamera...',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(color: Colors.white70, fontSize: 14),
-                            ),
-                          ),
-                        ),
-                      const CustomPaint(painter: _GuideFramePainter()),
-
-                      // Floating Bar Atas: Stop-Flow Pill + Flash + AE Lock
-                      Positioned(
-                        top: 12,
-                        left: 12,
-                        right: 12,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            InkWell(
-                              onTap: () => setState(() => _stopFlowOk = !_stopFlowOk),
-                              borderRadius: BorderRadius.circular(999),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: _stopFlowOk
-                                      ? const Color(0xCC113B22)
-                                      : const Color(0xCC5C1018),
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(
-                                    color: _stopFlowOk ? const Color(0xFF5EE68A) : const Color(0xFFFF8A8A),
-                                    width: 0.8,
-                                  ),
-                                ),
-                                child: Text(
-                                  _stopFlowOk ? '✓ Stop-Flow OK' : '⚠ Stop-Flow Belum',
-                                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
-                                ),
-                              ),
-                            ),
-                            Row(
-                              children: [
-                                _roundCamBtn(
-                                  _torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
-                                  _torchOn ? const Color(0xFFFFD60A) : Colors.white,
-                                  _camReady ? _toggleTorch : null,
-                                ),
-                                const SizedBox(width: 8),
-                                _roundCamBtn(
-                                  _aeLocked ? Icons.lock_rounded : Icons.lock_open_rounded,
-                                  _aeLocked ? const Color(0xFF5EE68A) : Colors.white,
-                                  _camReady ? _toggleExposureLock : null,
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      // Overlay Bawah: Zoom Pills (1x / 1.5x / 2x) + Tips
-                      Positioned(
-                        bottom: 12,
-                        left: 12,
-                        right: 12,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(3),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.62),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Row(
-                                children: [1.0, 1.5, 2.0].map((z) {
-                                  final active = (_zoom - z).abs() < 0.15;
-                                  return GestureDetector(
-                                    onTap: () => _setZoom(z),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color: active ? const Color(0xFFFFD60A) : Colors.transparent,
-                                        borderRadius: BorderRadius.circular(999),
-                                      ),
-                                      child: Text(
-                                        z == 1.5 ? '1.5×' : '${z.toInt()}×',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
-                                          color: active ? Colors.black : Colors.white,
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }).toList(),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.6),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: const Text(
-                                '12–18 cm • Miring 10–15°',
-                                style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w500),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      if (_busy)
-                        Container(
-                          color: Colors.black54,
-                          child: const Center(child: CircularProgressIndicator(color: Colors.white)),
-                        ),
-                    ],
-                  ),
+            // 1. Kamera Penuh
+            if (_camReady && _controller != null)
+              CameraPreview(_controller!)
+            else
+              Container(
+                color: const Color(0xFF141418),
+                alignment: Alignment.center,
+                child: Text(
+                  _camError ? 'Kamera tidak tersedia.\nGunakan tombol Galeri atau Demo.' : 'Menyiapkan kamera live AI...',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70),
                 ),
               ),
-            ),
 
-            // Strip Timer Inkubasi ≤ 15 Menit
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
-              child: Row(
-                children: [
-                  const Icon(Icons.timer_outlined, color: Color(0xFF64D2FF), size: 17),
-                  const SizedBox(width: 6),
-                  Text(
-                    _fmtTimer(),
-                    style: const TextStyle(color: Color(0xFF64D2FF), fontFamily: 'monospace', fontWeight: FontWeight.w700, fontSize: 14),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: _toggleTimer,
-                    style: TextButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      backgroundColor: Colors.white.withValues(alpha: 0.14),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                      minimumSize: Size.zero,
-                    ),
-                    child: Text(_timer != null ? 'Jeda' : 'Mulai Timer', style: const TextStyle(fontSize: 11.5)),
-                  ),
-                  if (_elapsedSec > 0) ...[
-                    const SizedBox(width: 6),
-                    TextButton(
-                      onPressed: _resetTimer,
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.white70,
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        minimumSize: Size.zero,
-                      ),
-                      child: const Text('Reset', style: TextStyle(fontSize: 11.5)),
-                    ),
-                  ],
-                  const Spacer(),
-                  Text(
-                    'm-$_reactionMinute • ${_sleepLevel == 'low' ? '<5j' : (_sleepLevel == 'good' ? '≥7j' : '5-7j')}',
-                    style: const TextStyle(color: Colors.white60, fontSize: 11),
-                  ),
-                ],
-              ),
-            ),
+            // 2. Bingkai Siluet Y-Channel CORTIS-PRESS tepat DI TENGAH (tanpa kotak warna samping!)
+            const CustomPaint(painter: _CenteredYPatchPainter()),
 
-            // Dock Shutter Bulat Besar ala iOS Camera
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+            // 3. Bar Atas Transparan
+            Positioned(
+              top: 12,
+              left: 14,
+              right: 14,
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  _dockAction(Icons.photo_library_outlined, 'Galeri', _pickGallery),
-                  GestureDetector(
-                    onTap: _camReady && !_busy
-                        ? _captureAndAnalyze
-                        : () => _openResult(
-                              ColorAiService.runDemoScenario('ganda', 'led_warm'),
-                            ),
+                  InkWell(
+                    onTap: () => setState(() => _stopFlowOk = !_stopFlowOk),
+                    borderRadius: BorderRadius.circular(999),
                     child: Container(
-                      width: 72,
-                      height: 72,
-                      padding: const EdgeInsets.all(4),
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
                       decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 3.5),
-                      ),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: _camReady ? Colors.white : JknColors.primary,
+                        color: _stopFlowOk ? const Color(0xCC0C3A1E) : const Color(0xCC5C1018),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: _stopFlowOk ? const Color(0xFF5EE68A) : const Color(0xFFFF8A8A),
                         ),
                       ),
+                      child: Text(
+                        _stopFlowOk ? '● LIVE • Stop-Flow OK' : '⚠ Stop-Flow Belum',
+                        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                      ),
                     ),
                   ),
-                  _dockAction(Icons.tune_rounded, 'Konteks', _openContextAndDemoSheet),
+                  Row(
+                    children: [
+                      _roundBtn(_torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+                          _torchOn ? const Color(0xFFFFD60A) : Colors.white, _camReady ? _toggleTorch : null),
+                      const SizedBox(width: 8),
+                      _roundBtn(_aeLocked ? Icons.lock_rounded : Icons.lock_open_rounded,
+                          _aeLocked ? const Color(0xFF5EE68A) : Colors.white, _camReady ? _toggleExposureLock : null),
+                    ],
+                  ),
                 ],
               ),
             ),
+
+            // 4. Kartu Hasil LIVE REAL-TIME di Bawah (Update otomatis tanpa memotret!)
+            Positioned(
+              left: 14,
+              right: 14,
+              bottom: 14,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Zoom Pills + Timer mini
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.62),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          children: [1.0, 1.5, 2.0].map((z) {
+                            final active = (_zoom - z).abs() < 0.15;
+                            return GestureDetector(
+                              onTap: () => _setZoom(z),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: active ? const Color(0xFFFFD60A) : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  z == 1.5 ? '1.5×' : '${z.toInt()}×',
+                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: active ? Colors.black : Colors.white),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                      InkWell(
+                        onTap: _toggleTimer,
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.62),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '⏱ ${_fmtTimer()} ${_timer != null ? "⏸" : "▶"}',
+                            style: const TextStyle(color: Color(0xFF64D2FF), fontFamily: 'monospace', fontSize: 11.5, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Panel Live Deteksi Warna AI (Otomatis tanpa tombol jepret!)
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xEB15181C),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (live == null)
+                          const Text(
+                            'Arahkan patch tepat ke bingkai huruf Y di tengah — AI langsung membaca warna otomatis...',
+                            style: TextStyle(color: Colors.white70, fontSize: 12.5),
+                          )
+                        else if (live.qualityGateStatus == 'BLOCKED')
+                          Text(
+                            '⚠ ${live.qualityGateLabel}\n${live.qualityGateMessage}',
+                            style: const TextStyle(color: Color(0xFFFF8A8A), fontSize: 12, fontWeight: FontWeight.w600),
+                          )
+                        else ...[
+                          Row(
+                            children: [
+                              Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(shape: BoxShape.circle, color: _riskColor(live.riskCode)),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  live.riskTitle,
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Text(
+                                '${live.confidence}%',
+                                style: const TextStyle(color: Color(0xFF64D2FF), fontFamily: 'monospace', fontWeight: FontWeight.w700, fontSize: 12),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(child: _liveColorChip('Kanal A', live.kanalA)),
+                              const SizedBox(width: 8),
+                              Expanded(child: _liveColorChip('Kanal B', live.kanalB)),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            _miniBarBtn(Icons.photo_library_outlined, 'Galeri', _pickGallery),
+                            const SizedBox(width: 8),
+                            _miniBarBtn(_livePaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                                _livePaused ? 'Lanjut' : 'Tahan', () => setState(() => _livePaused = !_livePaused)),
+                            const SizedBox(width: 8),
+                            _miniBarBtn(Icons.tune_rounded, 'Konteks', _openContextSheet),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: FilledButton(
+                                onPressed: live == null ? null : () => _openResult(live),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: JknColors.primary,
+                                  minimumSize: const Size.fromHeight(38),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                ),
+                                child: const Text('Detail', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            if (_busy)
+              Container(color: Colors.black54, child: const Center(child: CircularProgressIndicator(color: Colors.white))),
           ],
         ),
       ),
     );
   }
 
-  Widget _roundCamBtn(IconData icon, Color fg, VoidCallback? onTap) {
+  Widget _liveColorChip(String name, ChannelResult ch) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 18,
+            height: 18,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Color(int.parse('FF${ch.hex.substring(1)}', radix: 16)),
+              border: Border.all(color: Colors.white, width: 1.5),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('$name • ${ch.level}', style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                Text('${ch.value} ${ch.key == "kanalB" ? "mM" : ""}', style: const TextStyle(color: Colors.white70, fontFamily: 'monospace', fontSize: 10)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _roundBtn(IconData icon, Color fg, VoidCallback? onTap) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(99),
       child: Container(
         width: 36,
         height: 36,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: Colors.black.withValues(alpha: 0.56),
-        ),
+        decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.black.withValues(alpha: 0.56)),
         child: Icon(icon, color: fg, size: 19),
       ),
     );
   }
 
-  Widget _dockAction(IconData icon, String label, VoidCallback onTap) {
+  Widget _miniBarBtn(IconData icon, String label, VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(10),
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: Colors.white, size: 24),
-            const SizedBox(height: 4),
-            Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600)),
+            Icon(icon, color: Colors.white, size: 16),
+            Text(label, style: const TextStyle(color: Colors.white70, fontSize: 9.5)),
           ],
         ),
       ),
@@ -542,71 +564,110 @@ class _ScanScreenState extends State<ScanScreen> {
   }
 }
 
-class _GuideFramePainter extends CustomPainter {
-  const _GuideFramePainter();
+/// Overlay siluet persis bentuk alat CORTIS-PRESS di TENGAH layar (tanpa kotak warna samping!)
+class _CenteredYPatchPainter extends CustomPainter {
+  const _CenteredYPatchPainter();
 
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
 
-    // 1. Green Corner Framing Brackets (┌ ┐ └ ┘) sesuai revisi gambar konsep
-    final br = Paint()
-      ..color = const Color(0xFF5EE68A)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.0
-      ..strokeCap = StrokeCap.round;
-
-    final left = w * 0.10;
-    final top = h * 0.24;
-    final right = w * 0.94;
-    final bottom = h * 0.66;
-    const len = 26.0;
-
-    canvas.drawPath(
-      Path()
-        ..moveTo(left, top + len)..lineTo(left, top)..lineTo(left + len, top)
-        ..moveTo(right - len, top)..lineTo(right, top)..lineTo(right, top + len)
-        ..moveTo(left, bottom - len)..lineTo(left, bottom)..lineTo(left + len, bottom)
-        ..moveTo(right - len, bottom)..lineTo(right, bottom)..lineTo(right, bottom - len),
-      br,
-    );
-
-    // 2. Lingkaran Median Tengah Kanal A & B (Ø 5 mm)
-    final pA = Paint()
-      ..color = const Color(0xFFFF6EA8)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2;
-    final pB = Paint()
-      ..color = const Color(0xFF64D2FF)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2;
-    canvas.drawOval(Rect.fromCenter(center: Offset(w * 0.24, h * 0.42), width: w * 0.12, height: h * 0.09), pA);
-    canvas.drawOval(Rect.fromCenter(center: Offset(w * 0.42, h * 0.42), width: w * 0.12, height: h * 0.09), pB);
-
-    // 3. Strip Referensi Mini Matte 6 Kotak (di samping patch, tidak permanen)
-    final pCard = Paint()
+    // 1. Kotak luar patch persegi membulat di tengah
+    final boxRect = Rect.fromCenter(center: Offset(w * 0.50, h * 0.44), width: w * 0.72, height: w * 0.72);
+    final boxPaint = Paint()
       ..color = const Color(0xCCFFFFFF)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6;
-    final cardRect = Rect.fromLTWH(w * 0.56, h * 0.34, w * 0.34, h * 0.24);
-    canvas.drawRRect(RRect.fromRectAndRadius(cardRect, const Radius.circular(8)), pCard);
-    for (var i = 1; i < 3; i++) {
-      final dx = cardRect.left + cardRect.width * i / 3;
-      canvas.drawLine(Offset(dx, cardRect.top), Offset(dx, cardRect.bottom), pCard..strokeWidth = 0.9);
-    }
-    canvas.drawLine(Offset(cardRect.left, cardRect.center.dy), Offset(cardRect.right, cardRect.center.dy), pCard..strokeWidth = 0.9);
+      ..strokeWidth = 2.0;
+    canvas.drawRRect(RRect.fromRectAndRadius(boxRect, const Radius.circular(28)), boxPaint);
+
+    // 2. Sudut hijau penanda presisi
+    final corner = Paint()
+      ..color = const Color(0xFF5EE68A)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.5
+      ..strokeCap = StrokeCap.round;
+    const len = 28.0;
+    canvas.drawPath(
+      Path()
+        ..moveTo(boxRect.left, boxRect.top + len)..lineTo(boxRect.left, boxRect.top)..lineTo(boxRect.left + len, boxRect.top)
+        ..moveTo(boxRect.right - len, boxRect.top)..lineTo(boxRect.right, boxRect.top)..lineTo(boxRect.right, boxRect.top + len)
+        ..moveTo(boxRect.left, boxRect.bottom - len)..lineTo(boxRect.left, boxRect.bottom)..lineTo(boxRect.left + len, boxRect.bottom)
+        ..moveTo(boxRect.right - len, boxRect.bottom)..lineTo(boxRect.right, boxRect.bottom)..lineTo(boxRect.right, boxRect.bottom - len),
+      corner,
+    );
+
+    // 3. Siluet huruf Y + lingkaran Kanal A (kiri atas), Kanal B (kanan atas), & Inlet (bawah tengah)
+    final aCenter = Offset(w * 0.30, h * 0.39);
+    final bCenter = Offset(w * 0.70, h * 0.39);
+    final fork = Offset(w * 0.50, h * 0.465);
+    final inlet = Offset(w * 0.50, h * 0.56);
+
+    final yLine = Paint()
+      ..color = Colors.white.withValues(alpha: 0.72)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(aCenter + const Offset(16, 16), fork, yLine);
+    canvas.drawLine(bCenter + const Offset(-16, 16), fork, yLine);
+    canvas.drawLine(fork, inlet + const Offset(0, -16), yLine);
+
+    // Lingkaran Kanal A (Magenta)
+    canvas.drawCircle(
+      aCenter,
+      w * 0.11,
+      Paint()
+        ..color = const Color(0xFFFF6EA8)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.0,
+    );
+    // Lingkaran Kanal B (Biru)
+    canvas.drawCircle(
+      bCenter,
+      w * 0.11,
+      Paint()
+        ..color = const Color(0xFF64D2FF)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.0,
+    );
+    // Lingkaran Inlet Pad Bawah
+    canvas.drawCircle(
+      inlet,
+      w * 0.068,
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.8)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2,
+    );
+
+    // Titik putih acuan otomatis (Whatman paper substrate di tengah atas)
+    canvas.drawRect(
+      Rect.fromCenter(center: Offset(w * 0.50, h * 0.31), width: 32, height: 18),
+      Paint()
+        ..color = const Color(0x99FFFFFF)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
+    );
 
     void drawTag(String text, Offset pos, Color color) {
       final tp = TextPainter(
-        text: TextSpan(text: text, style: TextStyle(color: color, fontSize: 10.5, fontWeight: FontWeight.w700)),
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            color: color,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+            shadows: const [Shadow(color: Colors.black87, blurRadius: 4)],
+          ),
+        ),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, pos);
+      tp.paint(canvas, pos - Offset(tp.width / 2, 0));
     }
 
-    drawTag('Patch (A & B)', Offset(w * 0.18, h * 0.295), Colors.white);
-    drawTag('Strip Mini Matte', Offset(w * 0.56, h * 0.295), const Color(0xFF5EE68A));
+    drawTag('Kanal A', aCenter + Offset(0, w * 0.125), const Color(0xFFFF9EC6));
+    drawTag('Kanal B', bCenter + Offset(0, w * 0.125), const Color(0xFF9EE4FF));
+    drawTag('Inlet', inlet + Offset(0, w * 0.078), Colors.white);
   }
 
   @override
